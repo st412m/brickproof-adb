@@ -142,6 +142,11 @@ What protects your devices, and what does not: [docs/safety.md](docs/safety.md).
 - Snapshots live on the machine that made them: a rollback has to run where the change was made.
 - USB devices in Docker work only on a Linux host.
 
+## Privacy Policy
+
+brickproof-adb collects no data and has no telemetry: settings, remembered devices and snapshots stay on your computer, and tool results go only to the AI client you connected.
+The one download, `brickproof-adb get-adb`, comes from Google. Details: [PRIVACY.md](PRIVACY.md).
+
 ## License
 
 [MIT](LICENSE)

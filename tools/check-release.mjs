@@ -10,8 +10,9 @@
 // - manifest.json (Claude Desktop extension): version, name, author, entry point
 //   (= package.json bin = the file mcp_config runs), Node version and the 18
 //   tool names match package.json and src/registry.js; icon.png is a 512×512 PNG;
-// - the npm package holds src/*.js, README.md, CHANGELOG.md, LICENSE and
-//   package.json, nothing else (npm pack --dry-run; skipped with --no-pack).
+// - the npm package holds src/*.js, README.md, CHANGELOG.md, PRIVACY.md,
+//   LICENSE and package.json, nothing else (npm pack --dry-run; skipped with
+//   --no-pack).
 // No dependencies, no network.
 //
 //   node tools/check-release.mjs [--no-pack]
@@ -25,7 +26,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 export const SCHEMA_URL = 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json';
 const NAME_RE = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
 const RANGE_RE = /[\^~><=*x ]|\|\|/;
-const PACKAGE_FILE = /^(src\/[^/]+\.js|README\.md|CHANGELOG\.md|LICENSE|package\.json)$/;
+const PACKAGE_FILE = /^(src\/[^/]+\.js|README\.md|CHANGELOG\.md|PRIVACY\.md|LICENSE|package\.json)$/;
 
 function read(root, rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
@@ -119,7 +120,7 @@ if (isMain()) {
     const files = packFiles();
     const bad = files.filter(f => !PACKAGE_FILE.test(f));
     if (bad.length) problems.push(`unexpected in the package: ${bad.join(', ')}`);
-    for (const must of ['src/main.js', 'src/cli.js', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md'])
+    for (const must of ['src/main.js', 'src/cli.js', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'PRIVACY.md'])
       if (!files.includes(must)) problems.push(`missing from the package: ${must}`);
     packNote = `${files.length} files in the package`;
   }

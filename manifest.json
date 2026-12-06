@@ -17,6 +17,7 @@
   "documentation": "https://github.com/st412m/brickproof-adb#readme",
   "support": "https://github.com/st412m/brickproof-adb/issues",
   "license": "MIT",
+  "privacy_policies": ["https://github.com/st412m/brickproof-adb/blob/main/PRIVACY.md"],
   "icon": "icon.png",
   "keywords": ["adb", "android", "android-tv", "tv", "phone"],
   "server": {

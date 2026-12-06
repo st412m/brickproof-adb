@@ -19,6 +19,16 @@ On Linux and macOS the token file has mode 0600. On Windows the mode has no effe
 
 `serve` listens on `127.0.0.1:3200` by default. On a localhost bind a `Host` or `Origin` that is not localhost gets 403 (against DNS rebinding); a tunnel or proxy on the same machine that passes on its public name needs that name in `allowed_hosts`. On any other address (`--host 0.0.0.0`) there are no `Host`/`Origin` checks and the token alone protects the server: use HTTPS in front of it.
 
+## Request size
+
+A request body over 1 MiB gets 413 with JSON-RPC error -32600 and `Connection: close`. No tool needs more: files travel by path (`adb_push`, `adb_install`), and the largest input is the text of `adb_text`. Without a limit, one request could make the server hold any amount of memory.
+
+The body is read only after the token and the `Host`/`Origin` checks, so a request without the token is refused before any of its body is read. Past the limit the server reads and discards up to 4 MiB more, for at most 5 seconds, so the client receives the 413 rather than a reset connection; a body declared larger than that is not read at all, and the connection is closed after the answer.
+
+## Not a goal: rate limiting
+
+There is no rate limiting. brickproof-adb is a server for one person, behind a token, that works on that person's own devices; it is not a public service.
+
 ## File roots
 
 `adb_push`, `adb_pull` and `adb_install` read and write only inside `file_roots`; the `store` parameter of `adb_app` must be the `store` setting or lie inside `file_roots`; every backup path read from a snapshot is checked against the store. A path is refused when it
@@ -40,7 +50,7 @@ The adb key the devices trust is `~/.android/adbkey` of the user that runs the s
 
 `adb_devices discover=true` runs only when asked. It reads adb's own mDNS list and opens a TCP connection to port 5555 of each address in this computer's private /24 networks (or `scan_subnets`, private ranges only, at most /22 each), then closes it without sending anything; it connects no device. On some networks such a sweep shows up in an intrusion detection log.
 
-`brickproof-adb get-adb` downloads only from `dl.google.com`, over HTTPS, after you accept Google's terms; nothing else is fetched at run time.
+`brickproof-adb get-adb` downloads only from `dl.google.com`, over HTTPS, after you accept Google's terms; nothing else is fetched at run time. What the server keeps and sends is in [PRIVACY.md](../PRIVACY.md).
 
 ## Settings that only a person changes
 

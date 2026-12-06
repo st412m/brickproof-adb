@@ -16,7 +16,8 @@ On start the server removes temporary directories (`brickproof-*` in the system 
 | `cli.js` | commands, the start lines, `check`, `set`, `get-adb` |
 | `config.js` | flags, environment, the settings file and `set`, the settings directories and the Downloads folder per system |
 | `token.js` | the HTTP token |
-| `http.js` | the HTTP listener: token, Host/Origin, protocol version header, Accept |
+| `http.js` | the HTTP listener: token, Host/Origin, protocol version header, Accept, the 1 MiB body limit |
+| `body.js` | reads a request body up to a limit; past it drains within a budget and sends the 413 |
 | `stdio.js` | newline-delimited JSON-RPC on stdin/stdout |
 | `server.js` | the dispatcher; argument masking and error redaction for the tool log |
 | `registry.js` | tool schemas (`tools/list`) and `tools/call` |

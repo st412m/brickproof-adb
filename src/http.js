@@ -16,13 +16,20 @@
  * is not localhost, nor a name in allowed_hosts, is refused with 403 (DNS
  * rebinding). On any other address there are no Host/Origin checks and the
  * token alone protects the server.
+ *
+ * The body is read only after both checks passed, up to MAX_BODY_BYTES; a
+ * larger body gets 413 with Connection: close (body.js).
  */
 
 const crypto = require('crypto');
 const http = require('http');
 const S = require('./server');
+const B = require('./body');
 
 const DEFAULT_HOST = '127.0.0.1';
+// Request body limit of /mcp; a larger body gets 413. No tool needs more:
+// files go by path.
+const MAX_BODY_BYTES = 1024 * 1024;
 const LOCAL_BINDS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 // Hostnames accepted in Host and Origin on a localhost bind, port-agnostic.
 const LOCAL_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]'];
@@ -180,8 +187,8 @@ function acceptsMcp(header) {
     .some(type => ACCEPTED_MEDIA.has(type));
 }
 
-// /mcp, past the auth front.
-function transport(req, res) {
+// /mcp, past the auth front. onTooLarge runs before a 413 is sent.
+async function transport(req, res, { onTooLarge }) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, mcp-session-id, mcp-protocol-version');
@@ -198,23 +205,26 @@ function transport(req, res) {
     return;
   }
 
-  const chunks = [];
-  req.on('data', c => chunks.push(c));
-  req.on('end', async () => {
-    try {
-      await answer(req, res, chunks);
-    } catch (e) {
-      // An unexpected exception answers 500; the process keeps serving.
-      process.stderr.write(`request failed: ${e && e.stack || e}\n`);
-      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } }));
-    }
-  });
+  const r = await B.readBody(req, { limit: MAX_BODY_BYTES });
+  if (r.aborted) return;
+  if (!r.ok) {
+    onTooLarge();
+    B.sendTooLarge(req, res, 413, { 'Content-Type': 'application/json' }, JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `Request body too large (limit ${MAX_BODY_BYTES} bytes).` } }), r.destroy);
+    return;
+  }
+  await answer(req, res, r.body);
 }
 
-async function answer(req, res, chunks) {
+// An unexpected exception answers 500; the process keeps serving.
+function internalError(res, e) {
+  process.stderr.write(`request failed: ${e && e.stack || e}\n`);
+  if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } }));
+}
+
+async function answer(req, res, raw) {
   let body;
-  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  try { body = JSON.parse(raw.toString('utf8')); }
   catch { res.writeHead(400); res.end('Bad JSON'); return; }
 
   const versionError = protocolHeaderError(req.rawHeaders, body);
@@ -284,7 +294,9 @@ function createHttpHandler({ token, host = DEFAULT_HOST, allowedHosts = [], logR
       const o = originRefusal(req.headers.origin, allowed);
       if (o) { note = '(Origin not local)'; log(`brickproof-adb: http ${req.method} 403 (Origin not local)`); return forbidden(res, o); }
     }
-    transport(req, res);
+    transport(req, res, {
+      onTooLarge: () => { note = '(too large)'; log(`brickproof-adb: http ${req.method} 413 (body too large)`); },
+    }).catch(e => internalError(res, e));
   };
   listener.localGuards = localGuards;
   return listener;
@@ -307,7 +319,7 @@ function startHttp({ port, host = DEFAULT_HOST, token, allowedHosts = [], logReq
 }
 
 module.exports = {
-  DEFAULT_HOST, MIN_TOKEN_LENGTH, TokenError,
+  DEFAULT_HOST, MIN_TOKEN_LENGTH, MAX_BODY_BYTES, TokenError,
   isLocalBind, validateToken, sameSecret, authorize, allowedHostnames, hostRefusal, originRefusal,
   maskPath, protocolHeaderError, acceptsMcp,
   createHttpHandler, startHttp, bindNote,

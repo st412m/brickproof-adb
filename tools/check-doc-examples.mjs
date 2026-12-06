@@ -3,7 +3,7 @@
 //
 //   node tools/check-doc-examples.mjs [app-root]
 //
-// brickproof-adb: README.md and docs/*.md against src/, test/, the Dockerfile,
+// brickproof-adb: README.md, PRIVACY.md and docs/*.md against src/, test/, the Dockerfile,
 // compose.example.yaml, manifest.json, package.json, server.json and the
 // workflows. With app-root (the ha-adb-mcp repository) also its
 // README.md, adb_mcp/DOCS.md and docs/*.md, against the same source plus the
@@ -60,7 +60,7 @@ const CLI = require(path.join(ROOT, 'src/cli.js'));
 const CONFIG = require(path.join(ROOT, 'src/config.js'));
 
 const DOC_FILES = [
-  ...['README.md', ...listDir(ROOT, 'docs', '.md').sort()].map(p => ({ root: ROOT, file: p, name: p })),
+  ...['README.md', 'PRIVACY.md', ...listDir(ROOT, 'docs', '.md').sort()].map(p => ({ root: ROOT, file: p, name: p })),
   ...(APP ? ['README.md', 'adb_mcp/DOCS.md', ...listDir(APP, 'docs', '.md').sort()].filter(p => fs.existsSync(path.join(APP, p)))
     .map(p => ({ root: APP, file: p, name: `app/${p}` })) : []),
 ];

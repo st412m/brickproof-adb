@@ -27,6 +27,7 @@
     "src/",
     "README.md",
     "CHANGELOG.md",
+    "PRIVACY.md",
     "LICENSE"
   ],
   "engines": {

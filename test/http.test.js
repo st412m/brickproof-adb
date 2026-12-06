@@ -247,6 +247,153 @@ test('without log_requests only refusals are logged, without paths', async () =>
   assert.deepEqual(quiet, ['brickproof-adb: http POST 401 (wrong bearer token)']);
 });
 
+// Body limit ---------------------------------------------------------------------
+
+const MiB = 1024 * 1024;
+const LIST_TEXT = JSON.stringify(LIST);
+const padded = n => LIST_TEXT + ' '.repeat(n - LIST_TEXT.length);
+const TOO_LARGE = `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request body too large (limit ${MiB} bytes)."}}`;
+
+// The whole body is sent; resolves once the response has ended and the
+// connection has closed. A socket error rejects.
+function post(p, body, { headers = {}, chunked = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const h = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers };
+    if (!chunked) h['content-length'] = String(Buffer.byteLength(body));
+    let out = null, closed = false;
+    const done = () => { if (out && closed) resolve(out); };
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', agent: false, headers: h }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (text += c));
+      res.on('end', () => { out = { status: res.statusCode, headers: res.headers, text }; done(); });
+    });
+    req.on('error', reject);
+    req.on('close', () => { closed = true; done(); });
+    if (chunked) {
+      const buf = Buffer.from(body);
+      for (let i = 0; i < buf.length; i += 64 * 1024) req.write(buf.subarray(i, i + 64 * 1024));
+    } else {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+// Headers only, with the given Content-Length and no body: resolves with the
+// response, then drops the connection.
+function declare(p, length, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', agent: false, headers: {
+      'content-type': 'application/json', accept: 'application/json', 'content-length': String(length), ...headers,
+    } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (text += c));
+      res.on('end', () => { resolve({ status: res.statusCode, headers: res.headers, text }); req.destroy(); });
+    });
+    req.on('error', e => { if (e.code !== 'ECONNRESET') reject(e); });
+    req.flushHeaders();
+  });
+}
+
+test('the body limit is 1 MiB', () => {
+  assert.equal(H.MAX_BODY_BYTES, MiB);
+});
+
+test('a body of exactly 1 MiB gets a normal answer', async () => {
+  const r = await post(SECRET(), padded(MiB));
+  assert.equal(r.status, 200, r.text);
+  assert.equal(JSON.parse(r.text).result.tools.length, 18);
+});
+
+test('1 MiB + 1: the client receives 413 with the JSON-RPC error, logged', async () => {
+  const from = logs.length;
+  const r = await post(SECRET(), padded(MiB + 1));
+  assert.equal(r.status, 413);
+  assert.equal(r.headers['content-type'], 'application/json');
+  assert.equal(r.headers.connection, 'close');
+  assert.equal(r.headers['access-control-allow-origin'], '*');
+  assert.equal(r.text, TOO_LARGE);
+  const added = logs.slice(from);
+  assert.ok(added.includes('brickproof-adb: http POST 413 (body too large)'), added.join('\n'));
+  assert.ok(added.some(l => /^\[req\] .* -> 413 \d+B .*\(too large\)$/.test(l)), added.join('\n'));
+});
+
+test('declared Content-Length far over the limit: 413 without reading the body', async () => {
+  const r = await declare(SECRET(), 100 * MiB);
+  assert.equal(r.status, 413);
+  assert.equal(r.headers.connection, 'close');
+  assert.equal(r.text, TOO_LARGE);
+});
+
+test('chunked body over the limit: 413', async () => {
+  const r = await post('/mcp', padded(MiB + 64 * 1024), { headers: { authorization: `Bearer ${TOKEN}` }, chunked: true });
+  assert.equal(r.status, 413);
+  assert.equal(r.text, TOO_LARGE);
+});
+
+test('a big body with a wrong token: 401 / 404 as before, the body is never read', async () => {
+  const from = logs.length;
+  assert.equal((await declare('/mcp', 100 * MiB, { authorization: `Bearer ${WRONG}` })).status, 401);
+  assert.equal((await declare(`/private_${WRONG}/mcp`, 100 * MiB)).status, 404);
+  assert.equal((await declare('/mcp', 100 * MiB)).status, 404);
+  assert.equal((await post('/mcp', padded(2 * MiB), { headers: { authorization: `Bearer ${WRONG}` } })).status, 401);
+  const added = logs.slice(from);
+  assert.ok(!added.some(l => /-> 413 |413 \(body too large\)/.test(l)), added.join('\n'));
+});
+
+test('a big body with a foreign Host: 403 as before, not 413', async () => {
+  const r = await declare(SECRET(), 100 * MiB, { host: 'evil.example.com' });
+  assert.equal(r.status, 403);
+});
+
+test('50 over-limit requests in a row: each one receives 413', async () => {
+  const body = padded(MiB + 1);
+  for (let i = 1; i <= 50; i++) {
+    let r;
+    try {
+      r = await post(SECRET(), body);
+    } catch (e) {
+      assert.fail(`iteration ${i}: ${e.code || e.message}`);
+    }
+    assert.equal(r.status, 413, `iteration ${i}`);
+    assert.equal(r.text, TOO_LARGE, `iteration ${i}`);
+  }
+});
+
+test('an aborted request gets no answer and the server keeps serving', async () => {
+  const { EventEmitter } = require('events');
+  const req = Object.assign(new EventEmitter(), {
+    method: 'POST', url: SECRET(), rawHeaders: [],
+    headers: { host: '127.0.0.1', accept: 'application/json', 'content-length': '100' },
+    socket: { remoteAddress: '127.0.0.1' }, pause() {},
+  });
+  const written = [];
+  const res = Object.assign(new EventEmitter(), {
+    headersSent: false, setHeader() {},
+    writeHead(s) { written.push(s); }, end() { written.push('end'); },
+  });
+  H.createHttpHandler({ token: TOKEN, log: () => {} })(req, res);
+  req.emit('data', Buffer.alloc(10));
+  req.emit('aborted');
+  req.emit('end');
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(written, []);
+
+  await new Promise(resolve => {
+    const c = http.request({ host: '127.0.0.1', port, path: SECRET(), method: 'POST', agent: false,
+      headers: { 'content-type': 'application/json', accept: 'application/json', 'content-length': '1000' } });
+    c.on('error', () => {});
+    c.on('close', resolve);
+    c.write('{"jsonrpc":');
+    c.flushHeaders();
+    setImmediate(() => c.destroy());
+  });
+  const r = await post(SECRET(), LIST_TEXT);
+  assert.equal(r.status, 200);
+});
+
 test('maskPath', () => {
   assert.equal(H.maskPath(`/private_${TOKEN}/mcp`), '/private_***/mcp');
   assert.equal(H.maskPath(`/private_${TOKEN}/mcp?x=/private_abc`), '/private_***/mcp?x=/private_***');

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Privacy policy.** `PRIVACY.md` says what the server keeps on your computer, the one thing it downloads and where screenshots and other device data go; the README and the Claude Desktop extension link to it.
+
+### Changed
+- **HTTP request body limit of 1 MiB.** A larger body gets 413 with a JSON-RPC error and `Connection: close`, and the client receives that answer rather than a reset connection. The body is still read only after the token check. No tool needs a larger body: files go by path.
+
 ## 1.0.0 — 2026-10-21
 
 Continues ha-adb-mcp 1.4.0: the same server and the same 18 tools, now a standalone npm package that runs on Windows, macOS and Linux, in Docker and as the Home Assistant app, with devices over USB and over the network.
