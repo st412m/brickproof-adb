@@ -1,5 +1,7 @@
 # Privacy Policy
 
+Last updated: 2026-12-06
+
 brickproof-adb collects no data. It has no telemetry, no analytics and no account, and it sends nothing to its author or to anyone else. Everything it keeps stays on the computer that runs it and on your own devices.
 
 ## What it keeps on your computer

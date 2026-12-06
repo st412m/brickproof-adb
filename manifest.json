@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "brickproof-adb",
   "display_name": "brickproof-adb",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Lets Claude look after your own Android devices and TV boxes over ADB without bricking them.",
   "long_description": "Claude gets the screen, the input and the package manager of your Android devices, over USB or the network, with guard rails: every package change is a dry run first, packages the device cannot live without are refused, a package serving something on your network right now is not touched, and everything applied goes into a snapshot that one call rolls back. Needs adb (Android SDK Platform-Tools) on this computer; brickproof-adb finds it, or downloads it with `brickproof-adb get-adb`.",
   "author": {

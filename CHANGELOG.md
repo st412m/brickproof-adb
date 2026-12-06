@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-06
 
 ### Added
 - **Remembered devices stay connected.** Every `reconnect_interval` seconds (new setting, default 60, `0` turns it off) the server runs one `adb devices` and reconnects the remembered devices and the `devices` of the settings that are missing or `offline`. A TV that restarted, lost power or dropped off the Wi-Fi comes back without a tool call, and the Android TV integration of Home Assistant picks it up on its next retry, without a reload. A device that asks to allow debugging is not asked again every minute: its address is paused until the device allows this computer, `adb_connect` or a restart, and `adb_devices` marks it. `adb_devices` also lists the addresses of the `devices` setting that are not connected. One line in stderr per reconnect and per pause; a failure only when a series of failures starts and ends.

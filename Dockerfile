@@ -1,10 +1,10 @@
 # Standalone image: brickproof-adb over Streamable HTTP. Published as
 # ghcr.io/st412m/brickproof-adb by .github/workflows/image.yml on a version
 # tag; to build it yourself:
-#   docker build -t brickproof-adb:1.0.0 .
+#   docker build -t brickproof-adb:1.1.0 .
 # The server comes from npm, pinned below. To build from an `npm pack` tarball
 # placed next to this file instead (before a release, or a local change):
-#   docker build --build-arg BRICKPROOF_TARBALL=brickproof-adb-1.0.0.tgz -t brickproof-adb:1.0.0 .
+#   docker build --build-arg BRICKPROOF_TARBALL=brickproof-adb-1.1.0.tgz -t brickproof-adb:1.1.0 .
 FROM node:22.23.3-alpine3.24
 
 # A tarball in the build context, by file name; empty = brickproof-adb from npm.
@@ -15,7 +15,7 @@ ARG BRICKPROOF_TARBALL=
 # build fails.
 RUN --mount=type=bind,target=/ctx \
     apk add --no-cache android-tools \
-    && SRC=brickproof-adb@1.0.0 \
+    && SRC=brickproof-adb@1.1.0 \
     && if [ -n "$BRICKPROOF_TARBALL" ]; then SRC="/ctx/$BRICKPROOF_TARBALL"; fi \
     && mkdir -p /opt/brickproof-adb \
     && cd /opt/brickproof-adb \

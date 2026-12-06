@@ -34,7 +34,7 @@ const attempts = n => `${n} failed attempt${n === 1 ? '' : 's'}`;
 /**
  * A watcher with injected timing, so tests need no clock: intervalMs between
  * rounds, settleMs before the state after a connect is read, sleep(ms) and the
- * interval timer functions.
+ * interval timer functions. listDevices is the `adb devices` of a round.
  */
 function createWatcher({
   intervalMs,
@@ -42,6 +42,7 @@ function createWatcher({
   log = line => process.stderr.write(line + '\n'),
   sleep = ms => new Promise(r => setTimeout(r, ms)),
   timers = { setInterval, clearInterval },
+  listDevices = session.deviceStates,
 } = {}) {
   let timer = null;
   let running = false;
@@ -100,9 +101,12 @@ function createWatcher({
       const addrs = session.watched();
       for (const k of failing.keys()) if (k !== LISTING && !addrs.includes(k)) failing.delete(k);
       if (!addrs.length) return true;
+      // Only a pause set before this listing may be ended by it: a pause set
+      // while it runs (adb_disconnect) is newer than what it shows.
+      const mark = session.pauseMark();
       let listed;
       try {
-        listed = await session.deviceStates();
+        listed = await listDevices();
       } catch (e) {
         failed(LISTING, LISTING, e.message);
         return true;
@@ -112,7 +116,7 @@ function createWatcher({
       for (const addr of addrs) {
         const state = listed.get(addr) || null;
         if (session.pausedReason(addr)) {
-          if (state === 'device') {
+          if (state === 'device' && session.pausedBefore(addr, mark)) {
             session.resume(addr);
             ended(addr);
             say(`${addr} is connected again: watching it again`);

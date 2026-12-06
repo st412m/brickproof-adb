@@ -12,7 +12,7 @@
 # next to this one (git-ignored) and uncomment env_file below.
 services:
   brickproof-adb:
-    image: ghcr.io/st412m/brickproof-adb:1.0.0
+    image: ghcr.io/st412m/brickproof-adb:1.1.0
     # Or build the image from this repository instead of pulling it:
     # build: .
     restart: unless-stopped

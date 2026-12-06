@@ -74,7 +74,7 @@ and a public HTTPS address in front of it (a reverse proxy with a certificate, o
 ## Docker
 
 ```
-docker run -d --name brickproof-adb -p 127.0.0.1:3200:3200 -v brickproof-data:/data ghcr.io/st412m/brickproof-adb:1.0.0
+docker run -d --name brickproof-adb -p 127.0.0.1:3200:3200 -v brickproof-data:/data ghcr.io/st412m/brickproof-adb:1.1.0
 docker logs brickproof-adb
 ```
 

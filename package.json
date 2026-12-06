@@ -1,6 +1,6 @@
 {
   "name": "brickproof-adb",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "mcpName": "io.github.st412m/brickproof-adb",
   "description": "Lets an AI assistant look after your own Android devices over ADB without bricking them.",
   "license": "MIT",

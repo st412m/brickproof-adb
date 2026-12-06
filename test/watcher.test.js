@@ -156,6 +156,34 @@ test('D1: adb_disconnect without host pauses the remembered and the devices-sett
   assert.deepEqual(lines, [`${PREFIX}${B} is connected again: watching it again`]);
 });
 
+test('a pause set after the round listed the devices is not ended by that listing', async () => {
+  let disconnectNow = true;
+  const { w, lines, calls } = setup({ known: [A], rules: [
+    { match: '^disconnect$', stdout: '' },
+    // Round 1: taken before adb_disconnect.
+    { match: '^devices$', once: true, stdout: listing([A, 'device']) },
+    // Round 2: disconnected.
+    { match: '^devices$', once: true, stdout: listing() },
+    // Round 3: connected again by other means.
+    { match: '^devices$', stdout: listing([A, 'device']) },
+  ], watcher: {
+    listDevices: async () => {
+      const listed = await session.deviceStates();
+      if (disconnectNow) { disconnectNow = false; await session.disconnect({}); }
+      return listed;
+    },
+  } });
+  await w.tick();
+  assert.equal(session.pausedReason(A), 'adb_disconnect', 'the stale listing does not end the newer pause');
+  assert.deepEqual(lines, []);
+  await w.tick();
+  assert.equal(session.pausedReason(A), 'adb_disconnect', 'not listed: still paused');
+  await w.tick();
+  assert.equal(session.pausedReason(A), null, 'a later listing shows it as device: the pause ends');
+  assert.deepEqual(lines, [`${PREFIX}${A} is connected again: watching it again`]);
+  assert.deepEqual(calls().filter(c => c.startsWith('connect')), [], 'never connected by the watcher');
+});
+
 test('D1: adb_disconnect host= of a devices-setting address pauses it; devices.json is not touched', async () => {
   const { w, calls, fake, file } = setup({ devices: ['192.0.2.51'], rules: [
     { match: '^disconnect 192\\.0\\.2\\.51$', stdout: 'disconnected 192.0.2.51\n' },

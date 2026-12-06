@@ -131,12 +131,18 @@ function watched() {
 }
 
 // ------------------------------------------------------------------ pauses
-// address -> 'unauthorized' | 'adb_disconnect'
+// address -> { reason: 'unauthorized' | 'adb_disconnect', at: pauseMark() when set }
 
 const PAUSED = new Map();
+let PAUSE_CLOCK = 0;
+
+/** A point in the order of pauses: a pause set later has a greater mark. */
+function pauseMark() {
+  return ++PAUSE_CLOCK;
+}
 
 function pause(addr, reason) {
-  PAUSED.set(addr, reason);
+  PAUSED.set(addr, { reason, at: pauseMark() });
 }
 
 function resume(addr) {
@@ -145,7 +151,14 @@ function resume(addr) {
 
 /** Why the watcher leaves an address alone, or null. */
 function pausedReason(addr) {
-  return PAUSED.get(addr) || null;
+  const p = PAUSED.get(addr);
+  return p ? p.reason : null;
+}
+
+/** Whether the address was paused before the mark (so a listing taken after the mark may end the pause). */
+function pausedBefore(addr, mark) {
+  const p = PAUSED.get(addr);
+  return p !== undefined && p.at < mark;
 }
 
 // The device key behind a connected address; null when it cannot be read or
@@ -371,5 +384,5 @@ module.exports = {
   configure, devices, connect, pair, disconnect, shell, logcat,
   rememberable, readKnown, readEntries, remember, forget, reconnectRemembered, KNOWN_FILE,
   CONNECT_TIMING, CONNECT_FAILED_RE, markSameDevice,
-  hostPort, watched, deviceStates, pause, resume, pausedReason,
+  hostPort, watched, deviceStates, pause, resume, pausedReason, pauseMark, pausedBefore,
 };
