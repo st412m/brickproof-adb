@@ -26,6 +26,10 @@ The TCP session died, usually because the device slept or rebooted. For a rememb
 
 When the reconnect fails, the device is off or has a new address (a router gives out addresses anew): `adb_devices discover=true` finds it again.
 
+## A TV is unavailable in Home Assistant after the TV or Home Assistant restarted
+
+The server reconnects a remembered TV within `reconnect_interval` (60 s by default) once the TV is back on the network. The Android TV integration of Home Assistant finds it on its next retry by itself, which can take a few more minutes; reloading the integration is not needed. While the TV is not connected, `adb_devices` lists its address under "Known, not connected now". If it stays there, check the line for `(paused: …)` (see below and `adb_disconnect`), and whether the TV has a new address: `adb_devices discover=true`. With `reconnect_interval` 0 the server does not reconnect it: `adb_connect` does.
+
 ## The search finds nothing
 
 - Debugging is off on the device: Network debugging (TV boxes) or Wireless debugging (phones) in Developer options.
@@ -38,6 +42,8 @@ An address read off the device works without the search: `adb_connect host=192.0
 ## `device unauthorized`
 
 Confirm the prompt to allow debugging on the device screen, with "Always allow" checked. The prompt appears for each new machine (each adb key); if the screen is off, wake the device first so it shows.
+
+When a connect at start or the server's own reconnect finds a device asking to allow debugging, it stops trying that address so the prompt does not come back every minute; `adb_devices` marks it `(paused: unauthorized)`. Confirm the prompt on the device: once adb lists it as `device`, the next check ends the pause. `adb_connect` and a restart of the server end it too.
 
 ## `INSTALL_FAILED_VERIFICATION_FAILURE`
 

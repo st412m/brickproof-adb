@@ -49,26 +49,25 @@ function initServer(loaded) {
   return { S, adb };
 }
 
-// What runs before either transport serves: stale temp dirs from a killed
+// What runs once either transport serves: stale temp dirs from a killed
 // process are removed, the devices of the settings and the remembered ones
 // are connected in the background (a failure is a line in stderr, not a start
-// failure).
+// failure; with the watcher, one left unauthorized is paused), and after that
+// the watcher keeps them connected every reconnect_interval seconds (none when
+// it is 0). Returns the watcher, or null.
 function startBackground(s) {
   const A = require('./adb');
   for (const dir of A.sweepTempDirs()) say(`removed a stale temporary directory: ${dir}`);
-  const session = require('./session');
-  const all = [...new Set([...s.devices, ...session.readKnown()])];
-  if (!all.length) return;
-  (async () => {
-    for (const d of all) {
-      try {
-        const r = await session.connect({ host: d });
-        say(`adb connect ${d}: ${r[0].text.split('\n')[0]}`);
-      } catch (e) {
-        say(`adb connect ${d} failed (adb_connect can retry): ${e.message.split('\n')[0]}`);
-      }
-    }
-  })();
+  const W = require('./watcher');
+  const watcher = W.watcherFor(s);
+  W.connectAtStart({ pauseUnauthorized: watcher !== null })
+    .catch(e => say(`connecting at start failed: ${e.message}`))
+    .then(() => { if (watcher) watcher.start(); });
+  return watcher;
+}
+
+function intervalText(s) {
+  return s.reconnect_interval ? `${s.reconnect_interval} s` : '0 (off)';
 }
 
 function rootsText(s, src) {
@@ -84,7 +83,7 @@ function startWarnings(loaded) {
 function settingsLine(loaded, adb) {
   const s = loaded.settings, src = loaded.sources;
   return `allow_shell ${s.allow_shell ? 'ON' : 'off'}, allow_uninstall ${s.allow_uninstall ? 'ON' : 'off'}, ` +
-    `file roots ${rootsText(s, src)}, store ${s.store}, ` +
+    `file roots ${rootsText(s, src)}, store ${s.store}, reconnect_interval ${intervalText(s)}, ` +
     `adb ${adb.chosen ? `${adb.path} (${adb.source}${adb.chosen.found ? '' : ', missing'})` : 'not found'}`;
 }
 
@@ -154,9 +153,10 @@ async function serveCommand(rest) {
       'brickproof-adb: shown once; `brickproof-adb token` shows it again');
   }
   process.stderr.write(lines.join('\n') + '\n');
-  startBackground(s);
+  const watcher = startBackground(s);
 
   const stop = () => {
+    if (watcher) watcher.stop();
     server.close();
     process.exit(0);
   };
@@ -184,8 +184,12 @@ async function stdioCommand(args) {
   const { serveStdio } = require('./stdio');
   const { closed } = serveStdio();
   process.stderr.write([`brickproof-adb ${VERSION} on stdio, ${settingsLine(loaded, adb)}`, ...startWarnings(loaded)].join('\n') + '\n');
-  startBackground(s);
-  closed.then(() => process.exit(0));
+  // The watcher's timer is unref()'d: a signal ends the process as before.
+  const watcher = startBackground(s);
+  closed.then(() => {
+    if (watcher) watcher.stop();
+    process.exit(0);
+  });
   return null;
 }
 
@@ -395,6 +399,7 @@ async function checkCommand(rest) {
   known.configure({ stateDir: s.state_dir });
   const remembered = known.readKnown();
   out.push(`devices connected at start: ${s.devices.length ? s.devices.join(', ') : 'none'} (settings), ${remembered.length ? remembered.join(', ') : 'none'} (remembered)`);
+  out.push(`reconnect_interval: ${intervalText(s)} (${src.reconnect_interval})${s.reconnect_interval ? ' — those devices are kept connected' : ' — connected at start only'}`);
   out.push(`scan_subnets: ${s.scan_subnets.length ? s.scan_subnets.join(', ') : 'none (the private /24 networks of this computer)'}`);
   out.push(`serve: ${s.host}:${s.port}`);
 

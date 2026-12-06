@@ -4,7 +4,7 @@
 
 `brickproof-adb` with no command serves MCP on stdio; `brickproof-adb serve` on Streamable HTTP. Both hand every JSON-RPC request to the same dispatcher in `src/server.js`. stdout belongs to the protocol in stdio mode, so every log line of every mode goes to stderr.
 
-On start the server removes temporary directories (`brickproof-*` in the system temp directory) that a killed process left behind, and connects the `devices` of the settings and the remembered ones in the background. Finding adb only checks that files exist; adb is not called otherwise until a tool needs it, so the server starts and lists its tools without adb.
+On start the server removes temporary directories (`brickproof-*` in the system temp directory) that a killed process left behind, and connects the `devices` of the settings and the remembered ones in the background; after that the watcher keeps them connected every `reconnect_interval` seconds. Finding adb only checks that files exist; adb is not called otherwise until a tool needs it, so the server starts and lists its tools without adb.
 
 `manifest.json` describes the Claude Desktop extension: Claude Desktop starts `src/main.js` with its own Node.js, the folders of its form as arguments and the other fields as environment variables. `tools/pack-mcpb.mjs` builds the `.mcpb` from an `npm pack` tarball; `.github/workflows/mcpb.yml` does the same for a release.
 
@@ -24,7 +24,8 @@ On start the server removes temporary directories (`brickproof-*` in the system 
 | `adb.js` | the one way to run adb, failure texts, device-shell quoting, argument coercion, temp directories |
 | `hostpath.js` | the host path check |
 | `device.js` | facts read off the device: properties, packages, accounts, roles, sockets, authenticators, the protected set |
-| `session.js` | `adb_devices`, `adb_connect`, `adb_pair`, `adb_disconnect`, `adb_shell`, `adb_logcat`; the remembered devices |
+| `session.js` | `adb_devices`, `adb_connect`, `adb_pair`, `adb_disconnect`, `adb_shell`, `adb_logcat`; the remembered devices; the pauses of the watcher, in memory |
+| `watcher.js` | every `reconnect_interval`: one `adb devices`, then `adb connect` (after `adb disconnect` when offline) for each watched address that is missing; pauses an address left `unauthorized`, never connects a paused one, and ends a pause once adb lists the address as `device`. It never writes `devices.json` and never reads a device key: both stay with `adb_connect`. A round still running makes the next one skip |
 | `discover.js` | `adb_devices discover=true`: mDNS through adb, the port 5555 probe |
 | `platform-tools.js` | where adb is found; `get-adb` |
 | `ui.js` | screenshot, UI dump, tap, swipe, key, text, find-and-tap |

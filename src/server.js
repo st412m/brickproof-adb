@@ -28,6 +28,8 @@ function init(settings = {}, { log, hints = {}, adbPath } = {}) {
     shellHint: hints.allow_shell,
     stateDir: settings.state_dir || null,
     scanSubnets: settings.scan_subnets || [],
+    devices: settings.devices || [],
+    reconnectInterval: settings.reconnect_interval || 0,
   });
   require('./files.js').configure({ fileRoots: settings.file_roots || [], rootsHint: hints.file_roots });
   require('./apps.js').configure({

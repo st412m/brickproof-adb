@@ -6,7 +6,7 @@ const { execFile } = require('child_process');
 const path = require('path');
 
 const SRC = path.join(__dirname, '..', 'src');
-const MODULES = ['adb', 'apps', 'config', 'device', 'discover', 'files', 'hostpath', 'http', 'image', 'platform-tools', 'registry', 'server', 'session', 'stdio', 'token', 'ui', 'version', 'cli'];
+const MODULES = ['adb', 'apps', 'config', 'device', 'discover', 'files', 'hostpath', 'http', 'image', 'platform-tools', 'registry', 'server', 'session', 'stdio', 'token', 'ui', 'version', 'watcher', 'body', 'cli'];
 
 // Run in a child, so nothing is cached: watch process.env and child_process,
 // then require every module.
@@ -32,7 +32,8 @@ test('every module loads without reading the environment or starting a process',
       (err ? reject(new Error(stderr || err.message)) : resolve(JSON.parse(stdout))));
   });
   assert.deepEqual(out.started, []);
-  // Node itself reads its own variables (NODE_*, colour settings) while loading.
-  const ours = out.reads.filter(k => !/^(NODE_|FORCE_COLOR$|NO_COLOR$|NODE$|TERM$)/.test(k));
+  // Node itself reads its own variables (NODE_*, colour settings) while loading;
+  // Node 26 also reads WATCH_REPORT_DEPENDENCIES when it loads a module.
+  const ours = out.reads.filter(k => !/^(NODE_|FORCE_COLOR$|NO_COLOR$|NODE$|TERM$|WATCH_REPORT_DEPENDENCIES$)/.test(k));
   assert.deepEqual(ours, [], `environment read at require time: ${out.reads.join(', ')}`);
 });

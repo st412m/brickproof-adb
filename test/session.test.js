@@ -47,13 +47,13 @@ test('adb_connect remembers, adb_devices shows the ones not connected, adb_disco
   assert.equal((await session.connect({ host: '192.0.2.50' }))[0].text, 'connected to 192.0.2.50:5555', 'already remembered: no note');
 
   const d = await session.devices({});
-  assert.match(d[0].text, /\nRemembered, not connected now: 192\.0\.2\.51:5555 \(adb_connect reconnects; off or a new address: adb_devices discover=true\)$/);
+  assert.match(d[0].text, /\nKnown, not connected now: 192\.0\.2\.51:5555 \(adb_connect reconnects; off or a new address: adb_devices discover=true\)$/);
 
   const all = await session.disconnect({});
   assert.equal(all[0].text, 'Disconnected\nThe 2 remembered addresses are kept: adb_disconnect with host forgets one.');
   assert.deepEqual(session.readKnown(), ['192.0.2.50:5555', '192.0.2.51:5555']);
   const one = await session.disconnect({ host: '192.0.2.51' });
-  assert.equal(one[0].text, 'disconnected 192.0.2.51\nForgotten 192.0.2.51:5555: no longer reconnected at start.');
+  assert.equal(one[0].text, 'disconnected 192.0.2.51\nForgotten 192.0.2.51:5555: no longer reconnected.');
   assert.deepEqual(session.readKnown(), ['192.0.2.50:5555']);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['devices.json'], 'no temporary file left');
 });

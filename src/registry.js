@@ -41,7 +41,7 @@ const TOOLS = [
   {
     name: 'adb_devices',
     ...meta('List devices', { readOnly: true, destructive: false, idempotent: true, openWorld: false }),
-    description: 'List connected Android devices with serial, state and description (adb devices -l), and remembered addresses that are not connected now. Start here: the other tools take serial from this list. If the device the user means is not in the list, call again with discover=true: it searches the local network for devices to connect (mDNS and port 5555), any time and as often as needed, and connects none of them.',
+    description: 'List connected Android devices with serial, state and description (adb devices -l), and remembered or configured addresses that are not connected now. Start here: the other tools take serial from this list. If the device the user means is not in the list, call again with discover=true: it searches the local network for devices to connect (mDNS and port 5555), any time and as often as needed, and connects none of them.',
     inputSchema: { type: 'object', properties: {
       discover: { type: 'boolean', description: 'Search the local network (about 10 s) for devices with network or Wireless debugging on; returns candidates and the next step for each. Default false.' }
     } }
@@ -66,7 +66,7 @@ const TOOLS = [
   {
     name: 'adb_disconnect',
     ...meta('Disconnect device', { readOnly: false, destructive: false, idempotent: true, openWorld: false }),
-    description: 'Disconnect a network ADB device, the reverse of adb_connect. Omit host to disconnect every network device. adb_disconnect then adb_connect recovers a device that adb_devices lists as offline. With host the address is also forgotten and not reconnected at start.',
+    description: 'Disconnect a network ADB device, the reverse of adb_connect. Omit host to disconnect every network device; none is reconnected in the background until adb_connect or a server restart. adb_disconnect then adb_connect recovers a device that adb_devices lists as offline. With host the address is also forgotten and no longer reconnected.',
     inputSchema: { type: 'object', properties: {
       host: { type: 'string', description: 'ip:port as listed by adb_devices. Omit to disconnect all network devices.' }
     } }

@@ -33,16 +33,18 @@ const DEFAULTS = {
   devices: [],
   scan_subnets: [],
   adb_path: 'adb',
+  reconnect_interval: 60,
 };
 
 const KEYS = new Set(['$comment', 'port', 'host', 'allowed_hosts', 'log_requests', 'allow_shell', 'allow_uninstall',
-  'devices', 'file_roots', 'scan_subnets', 'store', 'state_dir', 'adb_path']);
+  'devices', 'file_roots', 'scan_subnets', 'store', 'state_dir', 'adb_path', 'reconnect_interval']);
 
 // The environment variable of each key that has one.
 const ENV_OF = {
   log_requests: 'BRICKPROOF_LOG_REQUESTS', allow_shell: 'BRICKPROOF_ALLOW_SHELL', allow_uninstall: 'BRICKPROOF_ALLOW_UNINSTALL',
   devices: 'BRICKPROOF_DEVICES', file_roots: 'BRICKPROOF_FILE_ROOTS', scan_subnets: 'BRICKPROOF_SCAN_SUBNETS',
   store: 'BRICKPROOF_STORE', state_dir: 'BRICKPROOF_STATE_DIR', adb_path: 'BRICKPROOF_ADB',
+  reconnect_interval: 'BRICKPROOF_RECONNECT_INTERVAL',
 };
 
 class ConfigError extends Error {
@@ -62,6 +64,20 @@ function envValue(env, name) {
 
 function isPort(n) {
   return Number.isInteger(n) && n >= 0 && n <= 65535;
+}
+
+// reconnect_interval: seconds between two rounds of the watcher; 0 turns it off.
+const RECONNECT_MIN = 15;
+const RECONNECT_MAX = 3600;
+const RECONNECT_RULE = `0 (off) or an integer ${RECONNECT_MIN}-${RECONNECT_MAX} (seconds)`;
+
+function isReconnectInterval(n) {
+  return n === 0 || (Number.isInteger(n) && n >= RECONNECT_MIN && n <= RECONNECT_MAX);
+}
+
+// A reconnect_interval given as text (environment, `set`): a number or NaN.
+function reconnectOf(text) {
+  return /^\s*\d+\s*$/.test(text) ? Number(text) : NaN;
 }
 
 // Path functions of the given platform, so the directory rules can be tested
@@ -288,6 +304,8 @@ function parseConfig(raw, file) {
     if (typeof raw[k] !== 'string' || !path.isAbsolute(raw[k])) problems.push(`"${k}" must be an absolute path`);
   }
   if (raw.port !== undefined && !isPort(raw.port)) problems.push('"port" must be an integer 0-65535');
+  if (raw.reconnect_interval !== undefined && !isReconnectInterval(raw.reconnect_interval))
+    problems.push(`"reconnect_interval" must be ${RECONNECT_RULE}`);
   if (raw.host !== undefined && (typeof raw.host !== 'string' || !raw.host)) problems.push('"host" must be a non-empty string');
   for (const k of ['log_requests', 'allow_shell', 'allow_uninstall']) {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean') problems.push(`"${k}" must be true or false`);
@@ -361,6 +379,16 @@ function envBool(env, name) {
   throw new ConfigError(`env ${name} must be true or false (or 1 / 0), got ${JSON.stringify(v.slice(0, 40))}`);
 }
 
+// BRICKPROOF_RECONNECT_INTERVAL: 0 or 15-3600, anything else is an error.
+function envReconnect(env) {
+  const v = envValue(env, ENV_OF.reconnect_interval);
+  if (v === undefined) return undefined;
+  const n = reconnectOf(v);
+  if (!isReconnectInterval(n))
+    throw new ConfigError(`env ${ENV_OF.reconnect_interval} must be ${RECONNECT_RULE}, got ${JSON.stringify(v.slice(0, 40))}`);
+  return n;
+}
+
 /** BRICKPROOF_FILE_ROOTS: absolute paths separated by path.delimiter; empty items dropped. */
 function splitRoots(value, delimiter = path.delimiter) {
   return String(value).split(delimiter).map(s => s.trim()).filter(Boolean);
@@ -404,6 +432,8 @@ function loadConfig({ env = process.env, cwd = process.cwd(), platform = process
     pick(key, [envBool(env, ENV_OF[key]), `env ${ENV_OF[key]}`], [file[key], fileSrc], [DEFAULTS[key], 'default']);
 
   pick('devices', [fromEnv('BRICKPROOF_DEVICES', splitDevices), 'env BRICKPROOF_DEVICES'], [file.devices, fileSrc], [DEFAULTS.devices, 'default']);
+  pick('reconnect_interval', [envReconnect(env), `env ${ENV_OF.reconnect_interval}`], [file.reconnect_interval, fileSrc],
+    [DEFAULTS.reconnect_interval, 'default']);
 
   const envSubnets = fromEnv('BRICKPROOF_SCAN_SUBNETS', splitDevices);
   if (envSubnets) {
@@ -510,7 +540,7 @@ function settingHints(loaded) {
 // ---------------------------------------------------------------- set command
 
 const SETTABLE = ['port', 'host', 'allowed_hosts', 'log_requests', 'allow_shell', 'allow_uninstall', 'devices', 'file_roots',
-  'scan_subnets', 'store', 'state_dir', 'adb_path'];
+  'scan_subnets', 'store', 'state_dir', 'adb_path', 'reconnect_interval'];
 const LISTS = new Set(['allowed_hosts', 'devices', 'file_roots', 'scan_subnets']);
 const BOOLS = new Set(['log_requests', 'allow_shell', 'allow_uninstall']);
 
@@ -532,6 +562,11 @@ function settingValue(key, words, cwd = process.cwd()) {
   if (key === 'port') {
     if (!/^\d+$/.test(words[0])) throw new ConfigError('port must be an integer 0-65535');
     return Number(words[0]);
+  }
+  if (key === 'reconnect_interval') {
+    const n = reconnectOf(words[0]);
+    if (!isReconnectInterval(n)) throw new ConfigError(`reconnect_interval must be ${RECONNECT_RULE}`);
+    return n;
   }
   if (key === 'store' || key === 'state_dir') return path.resolve(cwd, words[0]);
   if (key === 'adb_path') return /[\\/]/.test(words[0]) ? path.resolve(cwd, words[0]) : words[0];
@@ -590,7 +625,7 @@ function ensureStateDir(dir) {
 }
 
 module.exports = {
-  DEFAULTS, ConfigError, APP_DIR, KEYS, ENV_OF, SETTABLE,
+  DEFAULTS, ConfigError, APP_DIR, KEYS, ENV_OF, SETTABLE, RECONNECT_MIN, RECONNECT_MAX,
   platformDirs, downloadsDir, findDownloads, REGISTRY_TIMEOUT_MS, parseShellFolders, expandWindowsEnv, readShellFolders, runPowerShell, runPowerShellResult, parseConfig, configCandidates, loadConfig, ensureStateDir, splitRoots, splitDevices, envBool,
   parseSubnet, ipToInt, intToIp, isPrivateIp,
   settingAction, settingHints, settingValue, writeSetting,

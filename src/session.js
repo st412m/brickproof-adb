@@ -5,8 +5,14 @@
  *
  * A successful adb_connect to ip:port remembers the address, adb_disconnect
  * with an address forgets it, and the server connects the remembered ones at
- * start. mDNS names and the random ports of Wireless debugging are not
- * remembered: adb itself reconnects paired devices over mDNS.
+ * start; with reconnect_interval above 0 the watcher (watcher.js) keeps them
+ * and the devices of the settings connected. mDNS names and the random ports
+ * of Wireless debugging are not remembered: adb itself reconnects paired
+ * devices over mDNS.
+ *
+ * The pauses of the watcher live here, in memory: the watcher does not
+ * connect a paused address. adb_connect ends a pause, the watcher ends it once
+ * adb lists the address as device again by any means, a restart ends them all.
  */
 
 const fs = require('fs');
@@ -17,12 +23,23 @@ let ALLOW_SHELL = false;
 let SHELL_HINT = 'run `brickproof-adb set allow_shell on` and restart the server';
 let STATE_DIR = null;
 let SCAN_SUBNETS = [];
+let DEVICES = [];
+let KEEP_CONNECTED = false;
 
-function configure({ allowShell = false, shellHint, stateDir = null, scanSubnets = [] } = {}) {
+function configure({ allowShell = false, shellHint, stateDir = null, scanSubnets = [], devices = [], reconnectInterval = 0 } = {}) {
   ALLOW_SHELL = allowShell === true;
   if (shellHint) SHELL_HINT = shellHint;
   STATE_DIR = stateDir;
   SCAN_SUBNETS = scanSubnets.slice();
+  DEVICES = [...new Set(devices.map(hostPort))];
+  KEEP_CONNECTED = reconnectInterval > 0;
+  PAUSED.clear();
+}
+
+// The address adb connects for a host: ip means ip:5555.
+function hostPort(host) {
+  const h = String(host).trim();
+  return h.includes(':') ? h : `${h}:5555`;
 }
 
 // ------------------------------------------------------- remembered devices
@@ -108,6 +125,29 @@ async function forget(addr) {
   return true;
 }
 
+/** What the watcher keeps connected: the devices setting and the remembered addresses, each once. */
+function watched() {
+  return [...new Set([...DEVICES, ...readKnown()])];
+}
+
+// ------------------------------------------------------------------ pauses
+// address -> 'unauthorized' | 'adb_disconnect'
+
+const PAUSED = new Map();
+
+function pause(addr, reason) {
+  PAUSED.set(addr, reason);
+}
+
+function resume(addr) {
+  PAUSED.delete(addr);
+}
+
+/** Why the watcher leaves an address alone, or null. */
+function pausedReason(addr) {
+  return PAUSED.get(addr) || null;
+}
+
 // The device key behind a connected address; null when it cannot be read or
 // the device has no usable serial number.
 async function keyOf(addr) {
@@ -126,8 +166,9 @@ async function devices(args = {}) {
   }
   const out = (await adb(['devices', '-l'])).toString();
   const connected = out.split(/\r?\n/).slice(1).map(l => l.trim().split(/\s+/)[0]).filter(Boolean);
-  const idle = readKnown().filter(d => !connected.includes(d));
-  let extra = idle.length ? `\nRemembered, not connected now: ${idle.join(', ')} (adb_connect reconnects; off or a new address: adb_devices discover=true)` : '';
+  const tags = d => (DEVICES.includes(d) ? ' (devices setting)' : '') + (pausedReason(d) ? ` (paused: ${pausedReason(d)})` : '');
+  const idle = [...new Set([...readKnown(), ...DEVICES])].filter(d => !connected.includes(d)).map(d => d + tags(d));
+  let extra = idle.length ? `\nKnown, not connected now: ${idle.join(', ')} (adb_connect reconnects; off or a new address: adb_devices discover=true)` : '';
   if (!connected.length)
     extra += '\nNo device is connected. To find one on the network: adb_devices discover=true. A phone on a USB cable shows up here by itself once USB debugging is allowed on it.';
   return text((await markSameDevice(out.trim()) || 'No devices') + extra);
@@ -165,16 +206,27 @@ async function markSameDevice(listing) {
   return lines.join('\n');
 }
 
-// The state `adb devices` lists for a serial (device, unauthorized, offline,
-// authorizing, connecting), or null when it is not listed.
-async function stateOf(serial) {
+/**
+ * One `adb devices`: serial -> state (device, unauthorized, offline,
+ * authorizing, connecting).
+ */
+async function deviceStates() {
   const out = (await adb(['devices'], { timeout: 10000 })).toString();
+  const states = new Map();
   for (const line of out.split(/\r?\n/).slice(1)) {
     const [s, state] = line.trim().split(/\s+/);
-    if (s === serial) return state || null;
+    if (s) states.set(s, state || null);
   }
-  return null;
+  return states;
 }
+
+// The state `adb devices` lists for a serial, or null when it is not listed.
+async function stateOf(serial) {
+  return (await deviceStates()).get(serial) || null;
+}
+
+// adb reports a failed connect on stdout with exit code 0.
+const CONNECT_FAILED_RE = /failed to connect|unable to connect|cannot connect/i;
 
 const SETTLING = new Set([null, 'authorizing', 'connecting']);
 // How the state after adb connect is watched; replaced in tests.
@@ -183,10 +235,9 @@ const SETTLING = new Set([null, 'authorizing', 'connecting']);
 const CONNECT_TIMING = { pollMs: 700, settlingPolls: 2, unauthorizedMs: 5000 };
 
 async function connect(args) {
-  const host = args.host.includes(':') ? args.host : `${args.host}:5555`;
+  const host = hostPort(args.host);
   const out = (await adb(['connect', host], { timeout: 10000 })).toString().trim();
-  // adb reports a failed connect on stdout with exit code 0.
-  if (/failed to connect|unable to connect|cannot connect/i.test(out))
+  if (CONNECT_FAILED_RE.test(out))
     throw new Error(`${out}. Check the device is awake and the port is current (wireless-debug ports change after device reboot).`);
   // "connected to" is printed also when the device has not allowed this
   // computer ("failed to authenticate"): what counts is the state adb lists.
@@ -201,18 +252,24 @@ async function connect(args) {
     await new Promise(r => setTimeout(r, CONNECT_TIMING.pollMs));
     state = await stateOf(host).catch(() => null);
   }
-  if (state === 'unauthorized')
-    throw new Error(`${out}\nThe device has not allowed debugging from this computer yet (unauthorized): confirm the debugging prompt on the device's screen (tick "Always allow from this computer"), then call adb_connect again. ` +
+  if (state === 'unauthorized') {
+    const e = new Error(`${out}\nThe device has not allowed debugging from this computer yet (unauthorized): confirm the debugging prompt on the device's screen (tick "Always allow from this computer"), then call adb_connect again. ` +
       'If the screen is off, wake the device (its remote or power button) so the prompt shows. Not remembered.');
+    e.unauthorized = true;
+    throw e;
+  }
   if (state !== 'device')
     return text(`${out}\nadb lists ${host} as ${state || 'not connected'}, not as a working device: not remembered. Check the device is awake, then call adb_connect again.`);
+  resume(host);
   const addr = rememberable(host);
   let note = '';
   if (addr) {
     try {
       const r = await remember(addr, await keyOf(addr));
       if (r.replaced) note = `\nThis device was remembered at ${r.replaced}; its new address ${addr} replaces it.`;
-      else if (r.added) note = `\nRemembered ${addr}: the server reconnects it when it starts.`;
+      else if (r.added) note = KEEP_CONNECTED
+        ? `\nRemembered ${addr}: the server keeps it connected.`
+        : `\nRemembered ${addr}: the server reconnects it when it starts.`;
     } catch (e) { note = `\nNot remembered (${e.message}).`; }
   }
   return text(out + note);
@@ -232,10 +289,24 @@ async function disconnect(args) {
   let note = '';
   if (args.host) {
     const addr = rememberable(args.host);
-    if (addr && await forget(addr).catch(() => false)) note = `\nForgotten ${addr}: no longer reconnected at start.`;
+    if (addr && await forget(addr).catch(() => false)) note = `\nForgotten ${addr}: no longer reconnected.`;
+    // An address of the devices setting cannot be forgotten: paused instead.
+    const h = hostPort(args.host);
+    if (DEVICES.includes(h)) {
+      pause(h, 'adb_disconnect');
+      if (KEEP_CONNECTED) note += `\n${h} comes from the devices setting: not reconnected in the background until adb_connect or a restart of the server.`;
+    }
   } else {
-    const n = readKnown().length;
-    if (n) note = `\nThe ${n} remembered address${n === 1 ? ' is' : 'es are'} kept: adb_disconnect with host forgets one.`;
+    const known = readKnown();
+    const fromSetting = DEVICES.filter(d => !known.includes(d));
+    for (const a of [...known, ...fromSetting]) pause(a, 'adb_disconnect');
+    const n = known.length, m = fromSetting.length;
+    if (!KEEP_CONNECTED) {
+      if (n) note = `\nThe ${n} remembered address${n === 1 ? ' is' : 'es are'} kept: adb_disconnect with host forgets one.`;
+    } else {
+      if (n) note = `\nThe ${n} remembered address${n === 1 ? ' is' : 'es are'} kept but not reconnected in the background until adb_connect or a restart of the server; adb_disconnect with host forgets one.`;
+      if (m) note += `\nThe ${m} address${m === 1 ? '' : 'es'} of the devices setting ${m === 1 ? 'is' : 'are'} not reconnected in the background until adb_connect or a restart of the server.`;
+    }
   }
   return text((out || 'Disconnected') + note);
 }
@@ -290,7 +361,7 @@ async function reconnectRemembered(serial, message) {
   try {
     if (/offline/i.test(message)) await adb(['disconnect', addr], { timeout: 10000 }).catch(() => {});
     const out = (await adb(['connect', addr], { timeout: 10000 })).toString();
-    return { ok: !/failed to connect|unable to connect|cannot connect/i.test(out), addr };
+    return { ok: !CONNECT_FAILED_RE.test(out), addr };
   } catch {
     return { ok: false, addr };
   }
@@ -299,5 +370,6 @@ async function reconnectRemembered(serial, message) {
 module.exports = {
   configure, devices, connect, pair, disconnect, shell, logcat,
   rememberable, readKnown, readEntries, remember, forget, reconnectRemembered, KNOWN_FILE,
-  CONNECT_TIMING, markSameDevice,
+  CONNECT_TIMING, CONNECT_FAILED_RE, markSameDevice,
+  hostPort, watched, deviceStates, pause, resume, pausedReason,
 };

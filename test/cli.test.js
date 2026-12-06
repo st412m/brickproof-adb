@@ -42,6 +42,7 @@ test('check --offline without adb: the image pipeline runs, adb is a problem, ex
   if (want.dir) assert.ok(r.stdout.includes(`file_roots (${want.source}):\n  ${want.dir} — `), r.stdout);
   else if (want.dir === null) assert.ok(r.stdout.includes(`file_roots: none (${want.source}) — adb_push, adb_pull and adb_install refuse until it is set`), r.stdout);
   assert.match(r.stdout, /\nstore: .* \(default: <state_dir>\/snapshots\) — /);
+  assert.match(r.stdout, /\nreconnect_interval: 60 s \(default\) — those devices are kept connected\n/);
 });
 
 /**
@@ -124,6 +125,7 @@ test('serve: generates a token, answers on the secret path, stops on SIGTERM', a
   child.kill('SIGTERM');
   await exited;
   assert.match(stderr, new RegExp(`^brickproof-adb ${VERSION.replace(/\./g, '\\.')} on 127\\.0\\.0\\.1:\\d+, allow_shell off`, 'm'));
+  assert.match(stderr, /, reconnect_interval 60 s, adb /);
 });
 
 test('set: writes the settings file, says where and that a restart is needed; warns when env overrides', async () => {

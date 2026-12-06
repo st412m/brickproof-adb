@@ -302,6 +302,37 @@ test('the Docker image sets the settings UI that the container texts key on', ()
   assert.match(C.settingAction('allow_shell', { settingsUi: m[1], sources: {} }), /^set BRICKPROOF_ALLOW_SHELL=true in /);
 });
 
+test('reconnect_interval: default 60, 0 or 15-3600 from the file, the environment and set', () => {
+  const home = tmpDir();
+  const d = load(home);
+  assert.equal(d.settings.reconnect_interval, 60);
+  assert.equal(d.sources.reconnect_interval, 'default');
+  for (const n of [0, 15, 3600]) {
+    const file = writeJson(path.join(home, `ok-${n}.json`), { reconnect_interval: n });
+    assert.equal(load(home, { BRICKPROOF_CONFIG: file }).settings.reconnect_interval, n);
+  }
+  for (const bad of [14, 3601, 1.5, '60', -1]) {
+    const file = writeJson(path.join(home, 'bad.json'), { reconnect_interval: bad });
+    assert.throws(() => load(home, { BRICKPROOF_CONFIG: file }), /"reconnect_interval" must be 0 \(off\) or an integer 15-3600 \(seconds\)/, String(bad));
+  }
+  const e = load(home, { BRICKPROOF_RECONNECT_INTERVAL: '0' });
+  assert.equal(e.settings.reconnect_interval, 0);
+  assert.equal(e.sources.reconnect_interval, 'env BRICKPROOF_RECONNECT_INTERVAL');
+  const file = writeJson(path.join(home, 'f.json'), { reconnect_interval: 120 });
+  assert.equal(load(home, { BRICKPROOF_CONFIG: file, BRICKPROOF_RECONNECT_INTERVAL: '30' }).settings.reconnect_interval, 30, 'env > file');
+  for (const bad of ['14', '3601', 'off', '1e3'])
+    assert.throws(() => load(home, { BRICKPROOF_RECONNECT_INTERVAL: bad }),
+      new RegExp(`env BRICKPROOF_RECONNECT_INTERVAL must be 0 \\(off\\) or an integer 15-3600 \\(seconds\\), got "${bad}"`));
+
+  const cfg = path.join(home, 'set', 'config.json');
+  assert.equal(C.writeSetting(cfg, 'reconnect_interval', ['15']).value, 15);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfg, 'utf8')), { reconnect_interval: 15 });
+  C.writeSetting(cfg, 'reconnect_interval', ['0']);
+  for (const bad of ['14', '3601', 'x'])
+    assert.throws(() => C.writeSetting(cfg, 'reconnect_interval', [bad]), /reconnect_interval must be 0 \(off\) or an integer 15-3600 \(seconds\)/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfg, 'utf8')), { reconnect_interval: 0 }, 'a refused value is not written');
+});
+
 test('writeSetting: creates the file, writes typed values, keeps other keys, no value removes the key', () => {
   const dir = tmpDir();
   const file = path.join(dir, 'sub', 'config.json');

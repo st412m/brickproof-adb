@@ -3,10 +3,13 @@
 ## Unreleased
 
 ### Added
+- **Remembered devices stay connected.** Every `reconnect_interval` seconds (new setting, default 60, `0` turns it off) the server runs one `adb devices` and reconnects the remembered devices and the `devices` of the settings that are missing or `offline`. A TV that restarted, lost power or dropped off the Wi-Fi comes back without a tool call, and the Android TV integration of Home Assistant picks it up on its next retry, without a reload. A device that asks to allow debugging is not asked again every minute: its address is paused until the device allows this computer, `adb_connect` or a restart, and `adb_devices` marks it. `adb_devices` also lists the addresses of the `devices` setting that are not connected. One line in stderr per reconnect and per pause; a failure only when a series of failures starts and ends.
 - **Privacy policy.** `PRIVACY.md` says what the server keeps on your computer, the one thing it downloads and where screenshots and other device data go; the README and the Claude Desktop extension link to it.
 
 ### Changed
 - **HTTP request body limit of 1 MiB.** A larger body gets 413 with a JSON-RPC error and `Connection: close`, and the client receives that answer rather than a reset connection. The body is still read only after the token check. No tool needs a larger body: files go by path.
+- **`adb_disconnect` without `host`** keeps the remembered addresses, as before, and now also stops reconnecting them in the background until `adb_connect` to each or a restart. `adb_disconnect` of an address that comes from the `devices` setting, which cannot be forgotten, stops reconnecting it the same way.
+- The start line and `brickproof-adb check` show `reconnect_interval`.
 
 ## 1.0.0 — 2026-10-21
 

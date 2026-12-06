@@ -25,7 +25,7 @@ It runs on Windows, macOS and Linux, in Docker, and as a Home Assistant app; dev
 >
 > **You:** Yes.
 >
-> **Claude** calls `adb_connect host=192.0.2.50:5555`; you confirm the prompt to allow debugging on the TV screen, with "Always allow" checked. The address is remembered and connected again whenever the server starts.
+> **Claude** calls `adb_connect host=192.0.2.50:5555`; you confirm the prompt to allow debugging on the TV screen, with "Always allow" checked. The address is remembered, and the server keeps it connected: after the TV or the server restarts, it is back within a minute.
 
 **Installing what you just downloaded.**
 

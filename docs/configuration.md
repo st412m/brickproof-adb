@@ -50,13 +50,14 @@ The file is JSON. An unknown key or a wrong value stops the start with the list 
 | `allow_shell` | `BRICKPROOF_ALLOW_SHELL` | `false` | `adb_shell`, and `CALL` intents of `adb_app action=launch` |
 | `allow_uninstall` | `BRICKPROOF_ALLOW_UNINSTALL` | `false` | `adb_app mode=uninstall` |
 | `file_roots` | `BRICKPROOF_FILE_ROOTS` | the Downloads folder | host folders for `adb_push`, `adb_pull`, `adb_install` |
-| `devices` | `BRICKPROOF_DEVICES` | `[]` | hosts connected at start, besides the remembered ones; `ip` means `ip:5555` |
+| `devices` | `BRICKPROOF_DEVICES` | `[]` | hosts connected at start and kept connected, besides the remembered ones; `ip` means `ip:5555` |
+| `reconnect_interval` | `BRICKPROOF_RECONNECT_INTERVAL` | `60` | seconds between two checks that reconnect `devices` and the remembered devices; `0` turns the checks off, otherwise 15–3600 |
 | `scan_subnets` | `BRICKPROOF_SCAN_SUBNETS` | `[]` | subnets `adb_devices discover=true` checks for port 5555 instead of this computer's own |
 | `store` | `BRICKPROOF_STORE` | `<state_dir>/snapshots` | snapshots and APK backups of `adb_app` |
 | `state_dir` | `BRICKPROOF_STATE_DIR` | see the table above | the token, the remembered devices, the downloaded adb, the default store |
 | `adb_path` | `BRICKPROOF_ADB` | found by itself | the adb executable; see [installation.md](installation.md#adb) |
 
-Booleans in the environment are `true`/`false` or `1`/`0`. Lists in the environment: `BRICKPROOF_FILE_ROOTS` separated by `;` on Windows and `:` elsewhere; `BRICKPROOF_DEVICES` and `BRICKPROOF_SCAN_SUBNETS` by commas or spaces. Empty items are dropped. An empty `BRICKPROOF_DEVICES` or `BRICKPROOF_ADB` counts as not set; an empty `BRICKPROOF_FILE_ROOTS` means no folders.
+Booleans in the environment are `true`/`false` or `1`/`0`; `BRICKPROOF_RECONNECT_INTERVAL` is a whole number of seconds. Lists in the environment: `BRICKPROOF_FILE_ROOTS` separated by `;` on Windows and `:` elsewhere; `BRICKPROOF_DEVICES` and `BRICKPROOF_SCAN_SUBNETS` by commas or spaces. Empty items are dropped. An empty `BRICKPROOF_DEVICES` or `BRICKPROOF_ADB` counts as not set; an empty `BRICKPROOF_FILE_ROOTS` means no folders.
 
 `BRICKPROOF_SETTINGS_UI` names where a person changes settings, for the refusal texts: the extension and the Home Assistant app set it, so a refusal says "turn on allow_shell in the extension settings in Claude Desktop" rather than a command. The Docker image sets it to `the environment of the container`, and the refusals then name the variable: "set BRICKPROOF_ALLOW_SHELL=true in the environment of the container and recreate the container".
 
@@ -80,7 +81,24 @@ The only host folders `adb_push`, `adb_pull` and `adb_install` may read or write
 
 ## Remembered devices
 
-An `adb_connect` after which adb lists the address as `device` remembers it in `devices.json` in the state directory, with the device's key (model and serial number, the same key as its snapshot), and the server connects it again at every start. The same device at a new address replaces its old entry instead of adding a second one; a device without a usable serial number is remembered by its address only. `adb_disconnect` with that address forgets it; `adb_disconnect` without an address disconnects everything but forgets nothing. Phones paired over Wireless debugging are not remembered: their port changes, and adb reconnects them by itself. When a remembered device drops during a call, the server reconnects once and repeats the call; a call that may have changed the device (installs, files, packages, shell) is not repeated but reports the reconnect; reading `adb_app` actions, dry runs and the `adb_install` list are repeated.
+An `adb_connect` after which adb lists the address as `device` remembers it in `devices.json` in the state directory, with the device's key (model and serial number, the same key as its snapshot), and the server connects it again at every start and keeps it connected (see `reconnect_interval`). The same device at a new address replaces its old entry instead of adding a second one; a device without a usable serial number is remembered by its address only. `adb_disconnect` with that address forgets it; an address of the `devices` setting cannot be forgotten that way and is instead not reconnected in the background until `adb_connect` or a restart. `adb_disconnect` without an address disconnects everything and forgets nothing, and nothing is reconnected in the background until `adb_connect` to it or a restart. Phones paired over Wireless debugging are not remembered: their port changes, and adb reconnects them by itself. When a remembered device drops during a call, the server reconnects once and repeats the call; a call that may have changed the device (installs, files, packages, shell) is not repeated but reports the reconnect; reading `adb_app` actions, dry runs and the `adb_install` list are repeated.
+
+## `reconnect_interval`
+
+Every `reconnect_interval` seconds (default 60) the server runs one `adb devices` and reconnects what is missing among `devices` and the remembered devices: an address that is not listed gets `adb connect`, an `offline` one `adb disconnect` and `adb connect`; one listed as `device`, `authorizing` or `connecting` is left alone. So a TV that restarted, lost power or dropped off the Wi-Fi comes back without a tool call.
+
+```
+brickproof-adb set reconnect_interval 300
+brickproof-adb set reconnect_interval 0
+```
+
+`0` turns this off: devices are connected at start, and a remembered device that drops during a call is reconnected once, as always. Otherwise the value is 15–3600.
+
+`adb devices` is answered by the adb server from its own list, so a check costs a device nothing. Only an address that is not connected gets a connection attempt, once per interval.
+
+An address that is still `unauthorized` about 5 s after such a connect is paused: every attempt shows the device's prompt to allow debugging, and on a laptop away from home the same address can belong to someone else's device. Once you confirm the prompt on the device, adb lists it as `device` and the next check ends the pause by itself; `adb_connect` and a restart of the server end it too. `adb_disconnect` pauses addresses as well, see above, and such a pause also ends once the device is connected again by any means. A paused address is never connected by these checks. `adb_devices` lists the remembered addresses and those of the `devices` setting that are not connected, marks the latter `(devices setting)` and a paused one `(paused: unauthorized)` or `(paused: adb_disconnect)`.
+
+The checks never change `devices.json` and never read anything off a device; remembering stays with `adb_connect`. In stderr there is a line for a device reconnected, for an address paused, and for a failure only when a series of failures starts and when it ends: a device that sleeps all night writes two lines, not one a minute.
 
 ## `store`
 
