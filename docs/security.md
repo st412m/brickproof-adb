@@ -23,7 +23,7 @@ On Linux and macOS the token file has mode 0600. On Windows the mode has no effe
 
 A request body over 1 MiB gets 413 with JSON-RPC error -32600 and `Connection: close`. No tool needs more: files travel by path (`adb_push`, `adb_install`), and the largest input is the text of `adb_text`. Without a limit, one request could make the server hold any amount of memory.
 
-The body is read only after the token and the `Host`/`Origin` checks, so a request without the token is refused before any of its body is read. Past the limit the server reads and discards up to 4 MiB more, for at most 5 seconds, so the client receives the 413 rather than a reset connection; a body declared larger than that is not read at all, and the connection is closed after the answer.
+The body is read only after the token and the `Host`/`Origin` checks, so a request without the token is refused before any of its body is read; a client that sends a large body without the token may see the connection closed instead of reading the 401/404. Past the limit the server reads and discards up to 4 MiB more, for at most 5 seconds, so the client receives the 413 rather than a reset connection; a body declared larger than that is not read at all, and the connection is closed after the answer.
 
 ## Not a goal: rate limiting
 

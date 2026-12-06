@@ -338,7 +338,9 @@ test('a big body with a wrong token: 401 / 404 as before, the body is never read
   assert.equal((await declare('/mcp', 100 * MiB, { authorization: `Bearer ${WRONG}` })).status, 401);
   assert.equal((await declare(`/private_${WRONG}/mcp`, 100 * MiB)).status, 404);
   assert.equal((await declare('/mcp', 100 * MiB)).status, 404);
-  assert.equal((await post('/mcp', padded(2 * MiB), { headers: { authorization: `Bearer ${WRONG}` } })).status, 401);
+  // A sent body that fits the socket buffers, so the 401 arrives on every OS;
+  // a larger unread one may meet a reset connection instead.
+  assert.equal((await post('/mcp', padded(32 * 1024), { headers: { authorization: `Bearer ${WRONG}` } })).status, 401);
   const added = logs.slice(from);
   assert.ok(!added.some(l => /-> 413 |413 \(body too large\)/.test(l)), added.join('\n'));
 });
