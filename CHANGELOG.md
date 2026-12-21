@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — Unreleased
+
+### Removed
+- **`adb_uninstall`.** It bypassed `allow_uninstall` and the package safety checks. Use `adb_app action=uninstall`, which requires `allow_uninstall` and uses the removal guards, dry run and snapshot path. The old name returns migration advice instead of executing a removal. The `keep_data` flag and removal for all users are no longer offered.
+
 ## 1.1.0 — 2026-12-06
 
 ### Added

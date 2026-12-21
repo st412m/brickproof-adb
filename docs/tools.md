@@ -4,7 +4,7 @@ What every tool does, the arguments that change its behaviour, its refusals and 
 
 ## Marks
 
-Every tool carries marks that tell the client how careful to be before running it. `adb_devices`, `adb_screenshot`, `adb_ui_dump` and `adb_logcat` are marked read-only, so a client may run them without asking. `adb_shell`, `adb_install`, `adb_uninstall`, `adb_push`, `adb_pull` and `adb_app` are marked destructive: they can run anything on the device, replace or remove apps, or overwrite files on either side, and a client that honours the marks asks first. The connection tools and the input tools change state but destroy nothing by themselves, so they carry neither mark. What a client does with the marks is its own choice; the guard rails apply either way.
+Every tool carries marks that tell the client how careful to be before running it. `adb_devices`, `adb_screenshot`, `adb_ui_dump` and `adb_logcat` are marked read-only, so a client may run them without asking. `adb_shell`, `adb_install`, `adb_push`, `adb_pull` and `adb_app` are marked destructive: they can run anything on the device, replace or remove apps, or overwrite files on either side, and a client that honours the marks asks first. The connection tools and the input tools change state but destroy nothing by themselves, so they carry neither mark. What a client does with the marks is its own choice; the guard rails apply either way.
 
 ## Time limits
 
@@ -18,7 +18,6 @@ Every adb call runs under a hard time limit and is killed when it expires, so a 
 | `adb_shell` | 30 s, at most 120 s with `timeout_sec` |
 | `adb_screenshot`, `adb_ui_dump`, `adb_tap`, `adb_swipe`, `adb_key`, `adb_text` | 30 s per adb call |
 | `adb_find_and_tap` | 30 s per adb call, about 25 s for the whole DPAD walk |
-| `adb_uninstall` | 60 s |
 | `adb_push`, `adb_pull` | 120 s |
 | `adb_install` | 180 s, 300 s for a bundle |
 | `adb_app` | per call; APK pulls 180 s |
@@ -155,13 +154,11 @@ A missing ABI split is a refusal: the app would not start. A missing density spl
 
 To reinstall an app exactly, `pm path <pkg>` on a device that has it lists its splits: `adb_pull` each and pass them as an array.
 
-### `adb_uninstall`
-
-Removes an app by package name, at once and without a backup; `keep_data=true` keeps its data (`-k`). It counts as removed when the package list read afterwards no longer has it; still listed is an error with the device's output, whatever adb printed. For system packages, several packages, a backup or a rollback, use `adb_app`.
-
 ### `adb_app`
 
 Package operations with guard rails: `list`, `info`, `protected`, `state` read; `launch`, `stop` and `clear` act at once (`clear` defaults to a dry run because it wipes data); `disable`, `uninstall`, `enable` and `restore` change state and default to a dry run; `backup` writes into the store and runs at once. The guard rails, snapshots and rollback are described in [safety.md](safety.md).
+
+`action=uninstall` is shorthand for `action=disable mode=uninstall` and needs `allow_uninstall`. The former `adb_uninstall` tool was removed because it bypassed this setting and the removal guards. Its name now returns a pointer to `adb_app`. The `keep_data` option and removal for all users are no longer offered; this path uses `--user 0`. Removal is verified by reading the package list after each batch, with failures and device warnings included in the report.
 
 ```
 adb_app action=list filter=user q=example

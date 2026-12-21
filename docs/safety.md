@@ -88,6 +88,5 @@ When `state.json` cannot be read, the call refuses before doing anything on the 
 ## Outside these guards
 
 - `adb_shell` with `allow_shell` on.
-- `adb_uninstall`: a direct uninstall without a snapshot, for when you mean it.
 - `adb_push` overwrites files on the device.
 - What an app does after it is launched or tapped.

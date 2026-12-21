@@ -1,5 +1,5 @@
 'use strict';
-// The 18 tools: names, titles and hints as in ha-adb-mcp 1.4.0, and the
+// The tool names, titles and hints, and the
 // description rules.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -20,7 +20,6 @@ const TABLE = {
   adb_key: ['Send key', false, false, false, false],
   adb_find_and_tap: ['Find and tap element', false, false, false, false],
   adb_install: ['Install app', false, true, false, false],
-  adb_uninstall: ['Uninstall app', false, true, true, false],
   adb_push: ['Push file to device', false, true, true, false],
   adb_pull: ['Pull file from device', false, true, true, false],
   adb_logcat: ['Read logcat', true, false, true, false],
@@ -34,14 +33,14 @@ const PARAMS = {
   adb_tap: ['x', 'y', 'serial', 'coords', 'verify'], adb_swipe: ['x1', 'y1', 'x2', 'y2', 'duration_ms', 'serial', 'coords', 'verify'],
   adb_text: ['text', 'serial'], adb_key: ['key', 'serial', 'verify'],
   adb_find_and_tap: ['text', 'resource_id', 'desc', 'exact', 'index', 'max_steps', 'serial'],
-  adb_install: ['apk_path', 'dir', 'abi', 'density', 'locales', 'dry_run', 'serial'], adb_uninstall: ['package', 'keep_data', 'serial'],
+  adb_install: ['apk_path', 'dir', 'abi', 'density', 'locales', 'dry_run', 'serial'],
   adb_push: ['host_path', 'device_path', 'serial'], adb_pull: ['device_path', 'host_path', 'serial'],
   adb_logcat: ['filter', 'lines', 'serial'],
   adb_app: ['action', 'packages', 'uri', 'intent_action', 'extras', 'serial', 'filter', 'q', 'scope', 'mode', 'dry_run',
     'batch_size', 'canary', 'backup', 'force', 'force_network', 'store'],
 };
 
-test('18 tools, the 1.4.0 names in order', () => {
+test('17 tools in order, without the removed adb_uninstall', () => {
   assert.deepEqual(TOOLS.map(t => t.name), Object.keys(TABLE));
 });
 
@@ -84,10 +83,12 @@ test('descriptions: when this tool and not its neighbour, and the reverse tool',
     ['adb_ui_dump', 'adb_screenshot'], ['adb_screenshot', 'adb_ui_dump'],
     ['adb_shell', 'adb_app'], ['adb_app', 'adb_shell'],
     ['adb_pair', 'adb_connect'], ['adb_connect', 'adb_pair'],
-    ['adb_install', 'adb_uninstall'], ['adb_uninstall', 'adb_install'],
+    ['adb_install', 'adb_app'],
     ['adb_connect', 'adb_disconnect'], ['adb_disconnect', 'adb_connect'],
     ['adb_push', 'adb_pull'], ['adb_pull', 'adb_push'],
   ];
   for (const [a, b] of pairs) assert.ok(d[a].includes(b), `${a} does not mention ${b}`);
   assert.match(d.adb_app, /action=restore undoes it/);
+  assert.ok(!d.adb_app.includes('adb_uninstall'));
+  assert.match(d.adb_app, /action=uninstall.*action=disable mode=uninstall/);
 });

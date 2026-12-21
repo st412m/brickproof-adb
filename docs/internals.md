@@ -30,7 +30,7 @@ On start the server removes temporary directories (`brickproof-*` in the system 
 | `platform-tools.js` | where adb is found; `get-adb` |
 | `ui.js` | screenshot, UI dump, tap, swipe, key, text, find-and-tap |
 | `image.js` | the image pipeline in a worker thread |
-| `files.js` | `adb_install` with bundles, `adb_uninstall`, `adb_push`, `adb_pull` |
+| `files.js` | `adb_install` with bundles, `adb_push`, `adb_pull` |
 | `apps.js` | `adb_app`: guards, canary, snapshots, rollback |
 
 Settings are read once in `config.js` and passed to the modules by `init` in `src/server.js`; no module reads the environment or starts a process when it is loaded. `device.js` holds what `apps.js` and `ui.js` share, so those two never require each other.

@@ -74,6 +74,10 @@ function configure({ allowShell = false, allowUninstall = false, store = null, f
   OPTS.fileRoots = fileRoots.slice();
 }
 
+function uninstallHint() {
+  return OPTS.hints.allow_uninstall;
+}
+
 // ------------------------------------------------------------------- store
 
 // ro.serialno values shared by many devices: a key built on one of them could
@@ -1145,7 +1149,7 @@ async function adbApp(args) {
 }
 
 module.exports = {
-  configure, adbApp, dryRunOf, READ_ONLY_ACTIONS,
+  configure, adbApp, dryRunOf, READ_ONLY_ACTIONS, uninstallHint,
   parseAmStartOutput, extrasToAmFlags, CALL_ACTIONS, AM_TOKEN_RE,
   protectedSourcesOf, formatProtectedRefusal,
   // snapshot store

@@ -8,7 +8,7 @@
 // - server.json field limits of the 2025-12-11 schema: name pattern and 3–200
 //   chars, description and title 1–100 chars;
 // - manifest.json (Claude Desktop extension): version, name, author, entry point
-//   (= package.json bin = the file mcp_config runs), Node version and the 18
+//   (= package.json bin = the file mcp_config runs), Node version and the 17
 //   tool names match package.json and src/registry.js; icon.png is a 512×512 PNG;
 // - the npm package holds src/*.js, README.md, CHANGELOG.md, PRIVACY.md,
 //   LICENSE and package.json, nothing else (npm pack --dry-run; skipped with

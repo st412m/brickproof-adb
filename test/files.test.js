@@ -233,32 +233,6 @@ test('without apk_path: nothing found says where to put the file; no file_roots 
   F.configure({});
 });
 
-// ------------------------------------------------- adb_uninstall counts by the device
-
-// `pm list packages` (all, -s, -d) as listPackages() reads it.
-const PKGS = all => `@@all@@\n${all.map(p => `package:${p}`).join('\n')}\n@@system@@\n@@disabled@@\n@@end@@\n`;
-
-test('adb_uninstall: removed - the device output; still listed - failed with it, silent or not', async () => {
-  const uninstallWith = (rule, listed) => {
-    useFakeAdb([
-      { match: '^-s 192\\.0\\.2\\.50:5555 uninstall com\\.example\\.tv$', ...rule },
-      { match: 'pm list packages -d', stdout: PKGS(listed) },
-    ]);
-    return F.uninstall({ serial: '192.0.2.50:5555', package: 'com.example.tv' });
-  };
-  assert.equal((await uninstallWith({ stdout: 'Success\n' }, ['com.android.settings']))[0].text, 'Success');
-  await assert.rejects(uninstallWith({ stdout: 'Success\n' }, ['com.example.tv', 'com.android.settings']),
-    /^Error: com\.example\.tv: not removed: the device still lists it as installed; device output: Success$/, 'refused silently');
-  await assert.rejects(uninstallWith({ stdout: 'Failure [DELETE_FAILED_INTERNAL_ERROR]\n', code: 1 }, ['com.example.tv']),
-    /^Error: com\.example\.tv: not removed: the device still lists it as installed; device output: adb uninstall exited with code 1\nstdout \(tail\): Failure \[DELETE_FAILED_INTERNAL_ERROR\]$/, 'refused with a text');
-  const odd = (await uninstallWith({ stdout: 'Warning! This command is illegal!\n' }, []))[0].text;
-  assert.equal(odd, 'Warning! This command is illegal!\nWarning: the device answered "Warning! This command is illegal!", but the change took effect');
-});
-
-test('adb_uninstall: the package list cannot be read - the answer of adb decides, marked not verified', async () => {
-  useFakeAdb([{ match: ' uninstall ', stdout: 'Success\n' }]);
-  assert.match((await F.uninstall({ serial: '192.0.2.50:5555', package: 'com.example.tv' }))[0].text,
-    /^Success\nWarning: not verified: the package list could not be read afterwards \(/);
-  useFakeAdb([{ match: ' uninstall ', stdout: 'Failure [DELETE_FAILED_INTERNAL_ERROR]\n', code: 1 }]);
-  await assert.rejects(F.uninstall({ serial: '192.0.2.50:5555', package: 'com.example.tv' }), /DELETE_FAILED_INTERNAL_ERROR/);
+test('the files module exposes no unguarded uninstall entry point', () => {
+  assert.equal(F.uninstall, undefined);
 });

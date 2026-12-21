@@ -138,7 +138,7 @@ test('HTTP: null and [null] get -32600 and the server keeps answering', async ()
     assert.equal(arr[0].error.code, -32600);
     r = await post(url, LIST);
     assert.equal(r.status, 200);
-    assert.equal((await r.json()).result.tools.length, 18);
+    assert.equal((await r.json()).result.tools.length, 17);
   });
 });
 

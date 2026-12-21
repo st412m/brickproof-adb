@@ -4,7 +4,7 @@
 
 Let an AI assistant look after your own Android devices — TV boxes first, phones and tablets too — over ADB, without bricking them.
 
-brickproof-adb is an MCP server. It gives Claude (or any MCP client) the screen, the input and the package manager of your devices, and puts guard rails where a careless call would hurt: every package change is a dry run first, the packages a device cannot live without are read off the device and refused, a package that serves something on your network right now is not touched, and everything applied goes into a snapshot that one call rolls back.
+brickproof-adb is an MCP server. It gives Claude (or any MCP client) the screen, the input and the package manager of your devices. `adb_install` and the package-changing actions of `adb_app` default to a dry run. Disabling and uninstalling through `adb_app` use a protected set derived from the device, a network guard and snapshots. Restore can enable disabled packages and reinstall removed packages when the needed system image or APK backup is available.
 
 It runs on Windows, macOS and Linux, in Docker, and as a Home Assistant app; devices connect over USB or the network.
 
@@ -107,7 +107,7 @@ The token is generated on the first start; `brickproof-adb token` shows it again
 
 ## Tools
 
-18 tools. Semantics, refusals and time limits: [docs/tools.md](docs/tools.md); screen geometry and input: [docs/screen-and-input.md](docs/screen-and-input.md).
+17 tools. Semantics, refusals and time limits: [docs/tools.md](docs/tools.md); screen geometry and input: [docs/screen-and-input.md](docs/screen-and-input.md).
 
 - `adb_devices` — connected and remembered devices; `discover=true` searches the network
 - `adb_connect` — connect a network device, `ip` or `ip:port`; remembered for the next start
@@ -123,14 +123,13 @@ The token is generated on the first start; `brickproof-adb token` shows it again
 - `adb_text` — type into the focused field, Unicode through ADBKeyBoard
 - `adb_find_and_tap` — find an element by its label and activate it
 - `adb_install` — install an APK, a split set or an `.apks`/`.xapk`/`.apkm` bundle; dry run by default; without a path, lists what can be installed
-- `adb_uninstall` — remove an app by package name
 - `adb_app` — package operations with guard rails, snapshot and rollback
 - `adb_push` — copy a file to the device
 - `adb_pull` — copy a file from the device
 
 ## Safety
 
-What protects your devices, and what does not: [docs/safety.md](docs/safety.md). In short: dry runs by default, a protected set read off the device, a network guard on live services, an account canary between batches, a snapshot with one-call rollback, and `adb_shell` and uninstalling off until you turn them on. No tool changes these switches; you do, with `brickproof-adb set` or in the settings of your app.
+What protects your devices, and what does not: [docs/safety.md](docs/safety.md). Package-changing actions default to dry runs. `adb_app` checks protected packages before disabling or uninstalling, checks for live network clients, and records successful disable/uninstall changes in snapshots for restore. `adb_shell` and uninstalling through `adb_app` are off until you enable `allow_shell` and `allow_uninstall`, respectively. With `allow_shell` on, `adb_shell` can bypass these guards. No tool changes these switches; you do, with `brickproof-adb set` or in the settings of your app.
 
 ## Limitations
 

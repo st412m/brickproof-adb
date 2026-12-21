@@ -9,6 +9,9 @@ const H = require('../src/http.js');
 const A = require('../src/adb.js');
 const { serveStdio } = require('../src/stdio.js');
 const { useFakeAdb, FAKE_ADB } = require('./helpers.js');
+const { tmpDir } = require('./helpers.js');
+const fs = require('fs');
+const path = require('path');
 const { VERSION } = require('../src/version.js');
 
 const PV = 'io.modelcontextprotocol/protocolVersion';
@@ -85,7 +88,7 @@ test('modern discover and list have complete results, identity and private zero-
     complete(modern.body.result);
     assert.equal(modern.body.result.ttlMs, 0);
     assert.equal(modern.body.result.cacheScope, 'private');
-    assert.equal(modern.body.result.tools.length, 18);
+    assert.equal(modern.body.result.tools.length, 17);
     assert.deepEqual(modern.body.result.tools, legacy.body.result.tools);
     assert.equal(Object.hasOwn(legacy.body.result, 'resultType'), false);
   });
@@ -510,13 +513,13 @@ test('legacy calls and lists without id still execute; only a notifications/ str
     const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'adb_key', arguments: { key: 'HOME' } } };
     const listed = await send(list, []);
     assert.equal(listed.status, 200);
-    assert.equal(listed.body.result.tools.length, 18);
+    assert.equal(listed.body.result.tools.length, 17);
     const called = await send(call, []);
     assert.equal(called.status, 200);
     assert.ok(Array.isArray(called.body.result.content));
     const replies = await stdio([list, call]);
     assert.equal(replies.length, 2);
-    assert.equal(replies.find(r => r.result.tools).result.tools.length, 18);
+    assert.equal(replies.find(r => r.result.tools).result.tools.length, 17);
     assert.deepEqual(replies.find(r => r.result.content).result, called.body.result);
     assert.deepEqual(fake.log(), [['shell', 'input keyevent KEYCODE_HOME'], ['shell', 'input keyevent KEYCODE_HOME']]);
     for (const method of [null, 3, ['notifications/x'], 'notifications', 'notificationsX/x']) {
@@ -527,4 +530,64 @@ test('legacy calls and lists without id still execute; only a notifications/ str
       assert.equal((await stdio([body]))[0].error.code, -32601);
     }
   });
+});
+
+test('removed adb_uninstall returns a migration error with runtime setting hints in both eras and transports', async () => {
+  const prefix = 'adb_uninstall was removed: use adb_app action=uninstall (needs the server option allow_uninstall)';
+  for (const hint of [undefined, 'turn on allow_uninstall in the app options in Home Assistant']) {
+    S.init({}, { hints: hint ? { allow_uninstall: hint } : {} });
+    const fake = useFakeAdb();
+    const expectedHint = hint || 'run `brickproof-adb set allow_uninstall on` and restart the server';
+    const legacy = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'adb_uninstall', arguments: { package: 'com.example.app', keep_data: true } } };
+    const modern = request('tools/call', legacy.params);
+    await withServer(async send => {
+      const old = await send(legacy, []);
+      assert.equal(old.status, 200);
+      assert.equal(old.body.result.isError, true);
+      assert.ok(old.body.result.content[0].text.startsWith('Error: ' + prefix));
+      assert.ok(old.body.result.content[0].text.includes(expectedHint));
+      const newer = await send(modern);
+      error(newer, 200, -32602);
+      assert.ok(newer.body.error.message.startsWith(prefix));
+      assert.ok(newer.body.error.message.includes(expectedHint));
+      const messages = await stdio([legacy, { ...modern, id: 2 }]);
+      assert.deepEqual(messages.find(m => m.id === 1), old.body);
+      assert.deepEqual(messages.find(m => m.id === 2), { ...newer.body, id: 2 });
+    });
+    assert.deepEqual(fake.log(), []);
+  }
+  S.init({});
+});
+
+test('allow_uninstall off blocks uninstall commands through every tool except explicitly enabled adb_shell', async () => {
+  const root = tmpDir();
+  const host = path.join(root, 'payload.txt');
+  fs.writeFileSync(host, 'test');
+  S.init({ allow_uninstall: false, allow_shell: false, file_roots: [root] });
+  const fake = useFakeAdb([{ match: '.', stdout: '' }]);
+  const session = require('../src/session.js');
+  const saved = { ...session.CONNECT_TIMING };
+  session.CONNECT_TIMING.settlingPolls = 0;
+  const args = { serial: '192.0.2.50:5555', host: '192.0.2.50:5555', text: 'test', key: 'HOME', code: '123456',
+    command: 'pm uninstall --user 0 com.example.app', action: 'uninstall', packages: ['com.example.app'], package: 'com.example.app',
+    dry_run: false, verify: false, max_steps: 1, x: 1, y: 1, x1: 1, y1: 1, x2: 2, y2: 2,
+    host_path: host, device_path: '/sdcard/Download/payload.txt' };
+  const uninstallCommands = () => fake.log().filter(a => a.includes('uninstall') || a.some(v => /\bpm uninstall\b/.test(v)));
+  try {
+    for (const name of [...S.TOOLS.map(t => t.name), 'adb_uninstall']) {
+      await S.handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+      assert.deepEqual(uninstallCommands(), [], name);
+    }
+    for (const action of ['disable', 'uninstall']) {
+      const r = await S.handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: 'adb_app', arguments: { ...args, action, mode: 'uninstall' } } });
+      assert.equal(r.result.isError, true);
+      assert.match(r.result.content[0].text, /allow_uninstall is off/);
+    }
+    S.init({ allow_shell: true });
+    A.useTestRunner(process.execPath, [FAKE_ADB]);
+    const r = await S.handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'adb_shell', arguments: args } });
+    assert.equal(r.result.isError, undefined);
+    assert.equal(uninstallCommands().length, 1);
+  } finally { Object.assign(session.CONNECT_TIMING, saved); S.init({}); }
 });

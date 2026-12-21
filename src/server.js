@@ -8,7 +8,7 @@
  * belongs to the protocol.
  */
 
-const { TOOLS, callTool } = require('./registry.js');
+const { TOOLS, callTool, removedToolMessage } = require('./registry.js');
 const { escapeInputText, sq, collectNotes } = require('./adb.js');
 const { VERSION } = require('./version.js');
 const { isUtf8 } = require('node:buffer');
@@ -209,7 +209,7 @@ async function handleModernRequest(body, rawHeaders) {
     if (typeof params.name !== 'string') return fail(200, -32602, 'Invalid params: name must be a string');
     if (Object.hasOwn(params, 'arguments') && !isObject(params.arguments))
       return fail(200, -32602, 'Invalid params: arguments must be an object');
-    if (!TOOLS.some(tool => tool.name === params.name)) return fail(200, -32602, `Unknown tool: ${clipped(params.name)}`);
+    if (!TOOLS.some(tool => tool.name === params.name)) return fail(200, -32602, removedToolMessage(params.name) || `Unknown tool: ${clipped(params.name)}`);
     return complete({ isError: false, ...await executeTool(params) });
   }
   return fail(404, -32601, `Method not found: ${clipped(method)}`);

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * files.js — installing and removing APKs, file transfer with the device.
+ * files.js — installing APKs, file transfer with the device.
  *
  * Bundles (.apks/.xapk/.apkm) are unpacked on the host and the splits are
  * chosen from the device's actual properties. `adb install` refuses a bundle,
@@ -412,20 +412,6 @@ async function install(args) {
   return text(out.trim() || `${verb}: ${apks.length} file(s) OK`);
 }
 
-async function uninstall(args) {
-  const a = ['uninstall'];
-  if (args.keep_data === true || args.keep_data === 'true') a.push('-k');
-  a.push(args.package);
-  // Counted by the package list afterwards, as adb_app counts its changes.
-  const [r] = await require('./apps.js').applyVerified(args.serial, [
-    { package: args.package, change: 'uninstall', run: () => adb(withSerial(args.serial, a), { timeout: 60000 }) },
-  ]);
-  // Without a package list the device's own error stays as it is (a lost
-  // device is recognised by it).
-  if (!r.ok) throw new Error(/^not removed/.test(r.error) ? `${args.package}: ${r.error}` : r.error);
-  return text(r.out + (r.warning ? `\nWarning: ${r.warning}` : ''));
-}
-
 async function push(args) {
   const src = hostPath(args.host_path, 'host_path');
   if (!fs.existsSync(src)) throw new Error(`File not found: ${src}`);
@@ -447,7 +433,7 @@ async function pull(args) {
 }
 
 module.exports = {
-  configure, install, uninstall, push, pull, findInstallables, LIST_LIMIT,
+  configure, install, push, pull, findInstallables, LIST_LIMIT,
   zipEntries, zipRead, qualifierOf, classify, chooseSplits, unpackBundle, safeEntryName,
   installDryRun, DRY_RUN_TAIL, DRY_RUN_DEFAULT_NOTE,
 };

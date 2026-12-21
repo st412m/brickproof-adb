@@ -430,7 +430,7 @@ for (const h of headed) {
   results.checked++;
   if (!TOOLS.includes(h)) fail('docs/tools.md', `heading ${h} is not in TOOLS`);
 }
-if (TOOLS.length !== 18) fail('registry.js', `TOOLS has ${TOOLS.length} entries, expected 18`);
+if (TOOLS.length !== 17) fail('registry.js', `TOOLS has ${TOOLS.length} entries, expected 17`);
 const readme = DOC_FILES.find(d => d.name === 'README.md').text;
 for (const t of TOOLS) {
   results.checked++;

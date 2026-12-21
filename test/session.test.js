@@ -146,12 +146,15 @@ test('a destructive tool is not repeated after a reconnect; a failed reconnect s
   const { state } = setup([
     { match: '^connect 192\\.0\\.2\\.50:5555$', stdout: 'connected to 192.0.2.50:5555\n' },
     { match: '^connect 192\\.0\\.2\\.51:5555$', stdout: 'failed to connect to 192.0.2.51:5555\n' },
-    { match: 'uninstall', code: 1, stderr: "error: device '192.0.2.50:5555' not found\n" },
+    { match: ' push ', code: 1, stderr: "error: device '192.0.2.50:5555' not found\n" },
     { match: '^-s 192\\.0\\.2\\.51:5555 logcat', code: 1, stderr: "error: device '192.0.2.51:5555' not found\n" },
     { match: '^-s 192\\.0\\.2\\.52:5555 logcat', code: 1, stderr: "error: device '192.0.2.52:5555' not found\n" },
   ]);
   fs.writeFileSync(path.join(state, 'devices.json'), JSON.stringify({ devices: ['192.0.2.50:5555', '192.0.2.51:5555'] }));
-  await assert.rejects(callTool('adb_uninstall', { package: 'com.example.app', serial: '192.0.2.50:5555' }),
+  const source = path.join(state, 'payload.txt');
+  fs.writeFileSync(source, 'test');
+  require('../src/files.js').configure({ fileRoots: [state] });
+  await assert.rejects(callTool('adb_push', { host_path: source, device_path: '/sdcard/Download/payload.txt', serial: '192.0.2.50:5555' }),
     /\nReconnected to 192\.0\.2\.50:5555\. The call was not repeated, because it may have been partly done: check the state and call it again\.$/);
   await assert.rejects(callTool('adb_logcat', { serial: '192.0.2.51:5555' }),
     /\nA reconnect to the remembered address 192\.0\.2\.51:5555 failed: the device may be off or have a new address - adb_devices discover=true finds it again\.$/);
@@ -176,7 +179,7 @@ test('repeatable: decided by the call - reading actions and dry runs, with each 
   assert.equal(repeatable('adb_install', { apk_path: '/x.apk' }), true, 'dry_run by default');
   assert.equal(repeatable('adb_install', { apk_path: '/x.apk', dry_run: 'no' }), true, 'anything but false is a dry run, as adb_install counts it');
   assert.equal(repeatable('adb_install', { apk_path: '/x.apk', dry_run: false }), false);
-  assert.equal(repeatable('adb_uninstall', { package: 'x' }), false);
+  assert.equal(repeatable('adb_pull', {}), false);
   assert.equal(repeatable('adb_shell', { command: 'ls' }), false);
   assert.equal(repeatable('adb_push', {}), false);
   assert.equal(repeatable('adb_logcat', {}), true, 'not destructive');

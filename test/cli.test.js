@@ -118,7 +118,7 @@ test('serve: generates a token, answers on the secret path, stops on SIGTERM', a
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   });
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).result.tools.length, 18);
+  assert.equal((await r.json()).result.tools.length, 17);
   assert.equal((await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', body: '{}' })).status, 404);
   child.removeAllListeners('exit');
   const exited = new Promise(r2 => child.on('exit', r2));

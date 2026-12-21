@@ -343,6 +343,51 @@ test('refusals name the action from the settings hints', async () => {
   await assert.rejects(P.adbApp({ action: 'uninstall', packages: ['com.example'] }), /run `brickproof-adb set allow_uninstall on` and restart the server\.$/);
 });
 
+async function uninstallWith(rule, listed) {
+  const store = tmpDir();
+  P.configure({ store, allowUninstall: true });
+  P._identityCache.clear();
+  const fake = useFakeAdb([
+    { match: 'getprop ro\\.serialno', stdout: PROPS_OUT('Box', 'FAKE-REMOVAL') },
+    { match: 'pm list packages -d', once: true, stdout: PKGS_OUT({ all: ['com.example.tv'], system: ['com.example.tv'] }) },
+    { match: 'pm list packages -d', ...(listed === null ? { code: 1, stderr: 'package list unavailable\n' } : { stdout: PKGS_OUT({ all: listed, system: listed }) }) },
+    { match: 'pm uninstall --user 0', ...rule },
+    { match: '.', stdout: '' },
+  ]);
+  try {
+    const r = JSON.parse((await P.adbApp({ action: 'uninstall', serial: '192.0.2.50:5555', packages: ['com.example.tv'],
+      dry_run: false, backup: false, force: true, canary: false }))[0].text);
+    assert.ok(fake.log().some(a => a.join(' ').includes('pm uninstall --user 0')));
+    const entries = JSON.parse(fs.readFileSync(path.join(store, 'Box_FAKE-REMOVAL', 'state.json'), 'utf8')).entries;
+    return { r, entries };
+  } finally { P.configure({}); }
+}
+
+test('uninstall: package list decides removal, silent refusal and device-output warnings', async () => {
+  const ok = await uninstallWith({ stdout: 'Success\n' }, []);
+  assert.equal(ok.r.applied.length, 1);
+  assert.equal(ok.entries.length, 1);
+  const silent = await uninstallWith({ stdout: 'Success\n' }, ['com.example.tv']);
+  assert.deepEqual(silent.r.applied, []);
+  assert.match(silent.r.failed[0].error, /^not removed:.*still lists it as installed; device output: Success$/);
+  assert.deepEqual(silent.entries, []);
+  const refused = await uninstallWith({ code: 1, stdout: 'Failure [DELETE_FAILED_INTERNAL_ERROR]\n' }, ['com.example.tv']);
+  assert.match(refused.r.failed[0].error, /not removed:.*still lists it as installed/);
+  assert.match(refused.r.failed[0].error, /DELETE_FAILED_INTERNAL_ERROR/);
+  const warning = await uninstallWith({ stdout: 'Warning! This command is illegal!\n' }, []);
+  assert.equal(warning.r.applied.length, 1);
+  assert.match(warning.r.applied[0].warning, /Warning! This command is illegal!.*change took effect/);
+});
+
+test('uninstall: unreadable verification uses the device answer and marks success not verified', async () => {
+  const ok = await uninstallWith({ stdout: 'Success\n' }, null);
+  assert.equal(ok.r.applied.length, 1);
+  assert.match(ok.r.applied[0].warning, /^not verified: the package list could not be read afterwards/);
+  const failed = await uninstallWith({ code: 1, stdout: 'Failure [DELETE_FAILED_INTERNAL_ERROR]\n' }, null);
+  assert.deepEqual(failed.r.applied, []);
+  assert.match(failed.r.failed[0].error, /DELETE_FAILED_INTERNAL_ERROR/);
+});
+
 test('adb_shell refusal through server.init: the settings UI of the launcher', async () => {
   const S = require('../src/server.js');
   const C = require('../src/config.js');

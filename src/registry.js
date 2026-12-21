@@ -168,7 +168,7 @@ const TOOLS = [
       'Installs an APK from the server\'s file roots (file_roots). apk_path takes a single .apk, an array of split-APK paths, or one .apks/.xapk/.apkm bundle.\n' +
       'Without apk_path it installs nothing and lists the installable files in file_roots, newest first, with the full path to pass as apk_path: start there when the user says "install what I downloaded".\n' +
       'Bundle splits are chosen from the device ABI list, density and locale. No matching ABI split is a refusal; a density mismatch is not.\n' +
-      'Flags -r, -t and -g are applied by default. The reverse is adb_uninstall, or adb_app for a removal with a backup and a rollback.',
+      'Flags -r, -t and -g are applied by default. The reverse is adb_app action=uninstall, with the removal guards, backup and rollback.',
     inputSchema: { type: 'object', properties: {
       apk_path: { type: ['string', 'array'], items: { type: 'string' }, description: 'Single APK path, array of split-APK paths, or one .apks/.xapk/.apkm bundle. Without it: a list of the installable files in file_roots, newest first; nothing is installed.' },
       dir: { type: 'string', description: 'Only without apk_path: the list shows the top level and one level of subfolders; for a deeper folder pass it here, listed the same way. Ignored when apk_path is given.' },
@@ -178,16 +178,6 @@ const TOOLS = [
       dry_run: { type: 'boolean', default: true, description: 'Default true: report the files, the command and the device (for a bundle, also the chosen splits) and install nothing. Only false installs.' },
       serial: SERIAL
     } }
-  },
-  {
-    name: 'adb_uninstall',
-    ...meta('Uninstall app', { readOnly: false, destructive: true, idempotent: true, openWorld: false }),
-    description: 'Uninstall an app by package name, at once and without a backup. keep_data=true keeps app data (-k). The reverse is adb_install. For system packages, reversible bulk operations and backups, use adb_app.',
-    inputSchema: { type: 'object', properties: {
-      package: { type: 'string', description: 'Package name, e.g. com.example.app (adb_app action=list lists them).' },
-      keep_data: { type: 'boolean', description: 'Keep the app data and cache (-k). Default false.' },
-      serial: SERIAL
-    }, required: ['package'] }
   },
   {
     name: 'adb_push',
@@ -223,7 +213,8 @@ const TOOLS = [
     name: 'adb_app',
     ...meta('Manage packages', { readOnly: false, destructive: true, idempotent: false, openWorld: false }),
     description:
-      'Package operations with guard rails: inspect, launch, stop, clear, disable, uninstall, back up and restore packages. Use it rather than adb_shell or adb_uninstall for package changes.\n' +
+      'Package operations with guard rails: inspect, launch, stop, clear, disable, uninstall, back up and restore packages. Use it rather than adb_shell for package changes.\n' +
+      'action=uninstall is shorthand for action=disable mode=uninstall.\n' +
       'Every action that changes packages defaults to dry_run=true. A protected set derived from the device (launcher, active IME, installer, WebView provider, role holders, account packages) aborts the whole call on any overlap, and has no override.\n' +
       'A network guard refuses disable, uninstall, stop and clear while the package is serving an off-device client, naming the port and the peer. Only force_network=true lifts it; force covers a failed APK backup and nothing else.\n' +
       'An account canary between batches rolls a batch back and stops on a drop. Everything applied goes into a snapshot, so action=restore undoes it. mode=uninstall also needs the server option allow_uninstall and a successful APK backup.\n' +
@@ -283,6 +274,13 @@ function repeatable(name, args = {}) {
   return false;
 }
 
+function removedToolMessage(name) {
+  return name === 'adb_uninstall'
+    ? 'adb_uninstall was removed: use adb_app action=uninstall (needs the server option allow_uninstall). ' +
+      `To enable it, ${apps.uninstallHint()}.`
+    : null;
+}
+
 /**
  * A tool call; when it failed because a remembered network device dropped,
  * one reconnect, then the call once more (or, for a tool that may have done
@@ -320,15 +318,14 @@ async function dispatch(name, args) {
     case 'adb_find_and_tap': return ui.findAndTap(args);
 
     case 'adb_install':    return files.install(args);
-    case 'adb_uninstall':  return files.uninstall(args);
     case 'adb_push':       return files.push(args);
     case 'adb_pull':       return files.pull(args);
 
     case 'adb_app':        return apps.adbApp(args);
 
     default:
-      throw new Error(`Unknown tool: ${name}`);
+      throw new Error(removedToolMessage(name) || `Unknown tool: ${name}`);
   }
 }
 
-module.exports = { TOOLS, callTool, repeatable };
+module.exports = { TOOLS, callTool, repeatable, removedToolMessage };

@@ -108,7 +108,7 @@ test('secret path and Bearer both reach MCP; serverInfo is brickproof-adb', asyn
     assert.equal(r.json.result.protocolVersion, '2025-06-18');
     assert.equal(r.headers.get('mcp-session-id'), null, 'no sessions');
     const l = await rpc(p, LIST, { ...h, 'mcp-protocol-version': '2025-06-18' });
-    assert.equal(l.json.result.tools.length, 18);
+    assert.equal(l.json.result.tools.length, 17);
   }
 });
 
@@ -304,7 +304,7 @@ test('the body limit is 1 MiB', () => {
 test('a body of exactly 1 MiB gets a normal answer', async () => {
   const r = await post(SECRET(), padded(MiB));
   assert.equal(r.status, 200, r.text);
-  assert.equal(JSON.parse(r.text).result.tools.length, 18);
+  assert.equal(JSON.parse(r.text).result.tools.length, 17);
 });
 
 test('1 MiB + 1: the client receives 413 with the JSON-RPC error, logged', async () => {

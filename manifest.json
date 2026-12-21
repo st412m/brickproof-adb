@@ -84,7 +84,6 @@
     { "name": "adb_key", "description": "Send a key" },
     { "name": "adb_find_and_tap", "description": "Find an element by its label and activate it" },
     { "name": "adb_install", "description": "Install an app (dry run by default), or list the installable files" },
-    { "name": "adb_uninstall", "description": "Uninstall an app" },
     { "name": "adb_push", "description": "Copy a file to the device" },
     { "name": "adb_pull", "description": "Copy a file from the device" },
     { "name": "adb_logcat", "description": "Read recent log lines" },

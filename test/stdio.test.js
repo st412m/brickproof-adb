@@ -57,14 +57,14 @@ test('a text with newlines stays on one line', async () => {
   assert.equal(JSON.parse(out).result, 'one\ntwo\r\nthree');
 });
 
-test('the real dispatcher: initialize, tools/list = 18', async () => {
+test('the real dispatcher: initialize, tools/list = 17', async () => {
   const out = await session([
     JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
     JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
   ]);
   const byId = Object.fromEntries(out.trimEnd().split('\n').map(l => JSON.parse(l)).map(m => [m.id, m]));
   assert.equal(byId[1].result.serverInfo.name, 'brickproof-adb');
-  assert.equal(byId[2].result.tools.length, 18);
+  assert.equal(byId[2].result.tools.length, 17);
 });
 
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } };
@@ -110,7 +110,7 @@ test('CLI without adb: starts, answers initialize and tools/list, a tool says ad
   const msgs = stdout.trimEnd().split('\n').map(l => JSON.parse(l));
   assert.deepEqual(msgs.map(m => m.id).sort(), [1, 2, 3]);
   assert.equal(msgs.find(m => m.id === 1).result.serverInfo.name, 'brickproof-adb');
-  assert.equal(msgs.find(m => m.id === 2).result.tools.length, 18);
+  assert.equal(msgs.find(m => m.id === 2).result.tools.length, 17);
   const call = msgs.find(m => m.id === 3).result;
   assert.equal(call.isError, true);
   assert.match(call.content[0].text, /^Error: adb could not start: ENOENT - adb was not found \(adb_path: .*\)\. Run `brickproof-adb get-adb`/);
