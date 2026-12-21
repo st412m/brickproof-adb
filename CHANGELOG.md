@@ -6,6 +6,8 @@
 - **`adb_uninstall`.** It bypassed `allow_uninstall` and the package safety checks. Use `adb_app action=uninstall`, which requires `allow_uninstall` and uses the removal guards, dry run and snapshot path. The old name returns migration advice instead of executing a removal. The `keep_data` flag and removal for all users are no longer offered.
 
 ### Fixed
+- **Close remaining safety bypasses.** Ambiguous stop/backup previews stay dry; only an explicit true overrides backup or network checks. Uninstall intents respect `allow_uninstall`, file transfers protect server state, settings and snapshots, and incomplete package lists stop changes.
+- **Explain incomplete recovery checks.** A snapshot write failure names packages already changed and their manual recovery steps, then stops the batch sequence. A canary says when its account comparison could not run.
 - **Safer data clearing.** `adb_app action=clear` now refuses protected packages, including in a dry run, and says that the data cannot be restored. Clear and stop reject packages not listed as installed. A clear failure is reported for that package while the other targets are still processed; blind network warnings are no longer doubled.
 - **Ambiguous safety flags keep protections on.** For actions that default to a dry run, only an explicit false applies the change, using the same rule as installation. Ambiguous backup and canary values no longer disable those protections.
 

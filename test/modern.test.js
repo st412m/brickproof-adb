@@ -584,6 +584,14 @@ test('allow_uninstall off blocks uninstall commands through every tool except ex
       assert.equal(r.result.isError, true);
       assert.match(r.result.content[0].text, /allow_uninstall is off/);
     }
+    for (const intent_action of ['android.intent.action.DELETE', 'android.intent.action.UNINSTALL_PACKAGE',
+      'android.intent.action.delete', 'AnDrOiD.InTeNt.AcTiOn.UnInStAlL_PaCkAgE']) {
+      const r = await S.handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: 'adb_app', arguments: { action: 'launch', intent_action, uri: 'package:com.example.app', serial: args.serial } } });
+      assert.equal(r.result.isError, true, intent_action);
+      assert.match(r.result.content[0].text, /allow_uninstall is off/);
+    }
+    assert.ok(!fake.log().some(a => a.some(v => /am start.*(?:delete|uninstall_package)/i.test(v))), JSON.stringify(fake.log()));
     S.init({ allow_shell: true });
     A.useTestRunner(process.execPath, [FAKE_ADB]);
     const r = await S.handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'adb_shell', arguments: args } });

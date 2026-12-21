@@ -45,7 +45,7 @@ function initServer(loaded) {
   const PT = require('./platform-tools');
   const adb = PT.resolveAdbPath(loaded.settings, loaded.sources);
   const S = require('./server');
-  S.init(loaded.settings, { hints: C.settingHints(loaded), adbPath: adb.path });
+  S.init(loaded.settings, { hints: C.settingHints(loaded), adbPath: adb.path, settingsFile: loaded.file });
   return { S, adb };
 }
 

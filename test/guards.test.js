@@ -70,11 +70,12 @@ test('dry_run table: package actions and adb_install mutate only on explicit fal
   }
 });
 
-test('dry_run defaults for stop and backup and coerceBool stay unchanged', () => {
+test('stop and backup keep defaults but ambiguous dry_run values preview; coerceBool stays unchanged', () => {
   for (const action of ['stop', 'backup']) for (const value of values) {
     const expected = value === undefined || value === null || value === '' ? false :
       typeof value === 'boolean' ? value : String(value).toLowerCase() === 'true';
-    assert.equal(P.dryRunOf(action, { dry_run: value }), expected);
+    const dryRun = value === undefined || value === null || value === '' ? false : !isFalse(value);
+    assert.equal(P.dryRunOf(action, { dry_run: value }), dryRun);
     assert.equal(A.coerceBool(value, false), expected);
   }
 });

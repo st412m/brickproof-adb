@@ -23,17 +23,21 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { adb, withSerial, text, coerceArray, makeTempDir, isExplicitFalse } = require('./adb.js');
-const { checkHostPath } = require('./hostpath.js');
+const { checkHostPath, checkProtectedPath } = require('./hostpath.js');
 const { getProps } = require('./device.js');
 
 const BUNDLE_EXT = /\.(apks|xapk|apkm)$/i;
 
 let FILE_ROOTS = [];
 let ROOTS_HINT;
+let STORE, STATE_DIR, SETTINGS_FILE;
 
-function configure({ fileRoots = [], rootsHint } = {}) {
+function configure({ fileRoots = [], rootsHint, store = null, stateDir = null, settingsFile = null } = {}) {
   FILE_ROOTS = fileRoots.slice();
   ROOTS_HINT = rootsHint;
+  STORE = store;
+  STATE_DIR = stateDir;
+  SETTINGS_FILE = settingsFile;
 }
 
 function hostPath(p, what) {
@@ -413,6 +417,7 @@ async function install(args) {
 
 async function push(args) {
   const src = hostPath(args.host_path, 'host_path');
+  checkProtectedPath(src, { directories: [['state_dir', STATE_DIR]], files: [['settings file', SETTINGS_FILE]] });
   if (!fs.existsSync(src)) throw new Error(`File not found: ${src}`);
   const size = fs.statSync(src).size;
   // adb push prints its statistics to stderr when stdout is not a TTY
@@ -423,6 +428,7 @@ async function push(args) {
 
 async function pull(args) {
   const dst = hostPath(args.host_path, 'host_path');
+  checkProtectedPath(dst, { directories: [['state_dir', STATE_DIR], ['store', STORE]], files: [['settings file', SETTINGS_FILE]] });
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   const r = await adb(withSerial(args.serial, ['pull', args.device_path, dst]), { timeout: 120000, withStderr: true });
   const out = `${r.stdout}\n${r.stderr}`.trim();

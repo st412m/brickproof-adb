@@ -22,7 +22,7 @@ let logSink = line => process.stderr.write(line + '\n');
  * found by platform-tools.js. The defaults of every module are the safe ones:
  * shell and uninstall off, no file roots, no store.
  */
-function init(settings = {}, { log, hints = {}, adbPath } = {}) {
+function init(settings = {}, { log, hints = {}, adbPath, settingsFile = null } = {}) {
   require('./adb.js').configure({ adbPath: adbPath || settings.adb_path });
   require('./session.js').configure({
     allowShell: settings.allow_shell === true,
@@ -32,7 +32,8 @@ function init(settings = {}, { log, hints = {}, adbPath } = {}) {
     devices: settings.devices || [],
     reconnectInterval: settings.reconnect_interval || 0,
   });
-  require('./files.js').configure({ fileRoots: settings.file_roots || [], rootsHint: hints.file_roots });
+  require('./files.js').configure({ fileRoots: settings.file_roots || [], rootsHint: hints.file_roots,
+    store: settings.store || null, stateDir: settings.state_dir || null, settingsFile });
   require('./apps.js').configure({
     allowShell: settings.allow_shell === true,
     allowUninstall: settings.allow_uninstall === true,

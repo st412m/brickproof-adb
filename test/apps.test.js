@@ -349,8 +349,8 @@ async function uninstallWith(rule, listed) {
   P._identityCache.clear();
   const fake = useFakeAdb([
     { match: 'getprop ro\\.serialno', stdout: PROPS_OUT('Box', 'FAKE-REMOVAL') },
-    { match: 'pm list packages -d', once: true, stdout: PKGS_OUT({ all: ['com.example.tv'], system: ['com.example.tv'] }) },
-    { match: 'pm list packages -d', ...(listed === null ? { code: 1, stderr: 'package list unavailable\n' } : { stdout: PKGS_OUT({ all: listed, system: listed }) }) },
+    { match: 'pm list packages -d', once: true, stdout: PKGS_OUT({ all: ['android', 'com.example.tv'], system: ['android', 'com.example.tv'] }) },
+    { match: 'pm list packages -d', ...(listed === null ? { code: 1, stderr: 'package list unavailable\n' } : { stdout: PKGS_OUT({ all: ['android', ...listed], system: ['android', ...listed] }) }) },
     { match: 'pm uninstall --user 0', ...rule },
     { match: '.', stdout: '' },
   ]);

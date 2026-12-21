@@ -172,13 +172,16 @@ async function listPackages(serial) {
   }));
 
   const m = splitMarked(out);
-  const section = key => String(m[key] || '').split('\n')
+  const missing = ['all', 'system', 'disabled', 'end'].filter(k => !Object.hasOwn(m, k));
+  if (missing.length) throw new Error(`Incomplete package list: missing marker(s): ${missing.join(', ')}`);
+  const section = key => String(m[key]).split('\n')
     .map(l => l.trim())
     .filter(l => l.startsWith('package:'))
     .map(l => l.slice('package:'.length).trim())
     .filter(Boolean);
 
   const all = section('all');
+  if (!all.length) throw new Error('Invalid package list: the all section contains no packages');
   return {
     all,
     system: new Set(section('system')),

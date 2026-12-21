@@ -36,7 +36,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   adb, adbSh, withSerial, sq, text, json,
-  coerceArray, coerceBool, coerceObject, isExplicitFalse, ensureDir, sanitizeSerial, renameWithRetry,
+  coerceArray, coerceObject, isExplicitFalse, ensureDir, sanitizeSerial, renameWithRetry,
 } = require('./adb.js');
 const { checkHostPath } = require('./hostpath.js');
 const {
@@ -56,8 +56,12 @@ const READ_ONLY_ACTIONS = new Set(['list', 'info', 'protected', 'state']);
 /** The dry_run in force for an action: as passed, else its default; null for an action without one. */
 function dryRunOf(action, args) {
   const dflt = DRY_RUN_DEFAULT[action];
-  return dflt === undefined ? null : dflt ? !isExplicitFalse(args.dry_run) : coerceBool(args.dry_run, dflt);
+  if (dflt === undefined) return null;
+  const v = args.dry_run;
+  return v === undefined || v === null || v === '' ? dflt : !isExplicitFalse(v);
 }
+
+const isExplicitTrue = v => v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 
 const DEFAULT_HINTS = {
   allow_shell: 'run `brickproof-adb set allow_shell on` and restart the server',
@@ -259,6 +263,32 @@ async function writeState(ctx, state, renameOpts) {
   return p;
 }
 
+async function saveChanges(ctx, state, serial, changes) {
+  try { return await writeState(ctx, state); }
+  catch (e) {
+    const adbCmd = `adb -s ${sq(serial)}`;
+    const manual = changes.map(entry => {
+      const pkg = sq(entry.package);
+      if (entry.restored) return `${entry.package}: restored during this call; no removal remains to undo.`;
+      let undo;
+      if (entry.mode === 'disable') undo = `${adbCmd} shell pm enable ${pkg}`;
+      else if (entry.system) undo = `${adbCmd} shell cmd package install-existing --user 0 ${pkg}`;
+      else if (!entry.backup) undo = 'no APK backup is available; obtain the app APKs and install them by hand. App data cannot be recovered from an APK.';
+      else {
+        try {
+          const dir = backupDirOf(ctx, entry);
+          const apks = fs.readdirSync(dir).filter(f => f.endsWith('.apk')).map(f => path.join(dir, f));
+          undo = apks.length ? `${adbCmd} ${apks.length > 1 ? 'install-multiple' : 'install'} -r -t -g ${apks.map(sq).join(' ')}`
+            : `install the saved APKs from ${dir} by hand (no APK files could be found)`;
+        } catch (err) { undo = `locate the APK backup ${entry.backup} and install it by hand (${err.message})`; }
+      }
+      return `${entry.package}: ${entry.mode}; manual undo: ${undo}`;
+    });
+    throw new Error(`${e.message}\nSnapshot was not saved. Already changed in this call:\n` +
+      (manual.join('\n') || '(none)') + '\nNo later batch was started. Do not rely on action=restore until the snapshot is repaired.');
+  }
+}
+
 /** A backup directory as recorded in state.json: relative to the device directory, POSIX separators. */
 function backupRef(ctx, absDir) {
   return path.relative(ctx.dir, absDir).split(path.sep).join('/');
@@ -358,6 +388,10 @@ async function canaryCheck(serial, baseline) {
 
   const acc = await accountSnapshot(serial);
   result.accounts = acc;
+  result.accounts_checked = baseline.accounts.available && acc.available;
+  if (!result.accounts_checked)
+    result.notes = ['Account check did not run: the account count was unavailable ' +
+      (!baseline.accounts.available && !acc.available ? 'before and after the batch.' : !baseline.accounts.available ? 'before the batch.' : 'after the batch.')];
   if (baseline.accounts.available && acc.available && acc.count < baseline.accounts.count) {
     result.ok = false;
     result.problems.push(
@@ -589,10 +623,14 @@ async function actLaunchIntent(serial, args, packages) {
   if (!AM_TOKEN_RE.test(action))
     throw new Error(`intent_action \"${action}\" does not match [A-Za-z0-9_.]+`);
 
-  if (CALL_ACTIONS.has(action) && !OPTS.allowShell)
+  if ([...CALL_ACTIONS].some(a => a.toLowerCase() === action.toLowerCase()) && !OPTS.allowShell)
     throw new Error(
       `intent_action=${action} refused: the server option allow_shell is off. ` +
       `If this is intended, ${OPTS.hints.allow_shell}, then use adb_shell.`);
+
+  if (['android.intent.action.delete', 'android.intent.action.uninstall_package'].includes(action.toLowerCase()) && !OPTS.allowUninstall)
+    throw new Error(`intent_action=${action} refused: the server option allow_uninstall is off. ` +
+      `If removal is intended, ${OPTS.hints.allow_uninstall}.`);
 
   const extraFlags = extrasToAmFlags(args.extras);
 
@@ -693,7 +731,7 @@ async function actStopOrClear(serial, args, action) {
   const packages = coerceArray(args.packages || args.package).filter(Boolean);
   if (!packages.length) throw new Error(`action=${action} requires packages`);
   const dryRun = dryRunOf(action, args);  // clear wipes data: dry_run by default
-  const forceNetwork = coerceBool(args.force_network, false);
+  const forceNetwork = isExplicitTrue(args.force_network);
 
   const pkgs = await listPackages(serial);
   const unknown = packages.filter(p => !pkgs.all.includes(p));
@@ -805,8 +843,8 @@ async function actRemove(serial, args) {
   const doCanary = !isExplicitFalse(args.canary);
   const doBackup = args.backup === undefined || args.backup === null || args.backup === ''
     ? mode === 'uninstall' : !isExplicitFalse(args.backup);
-  const force = coerceBool(args.force, false);               // only about a failed APK backup
-  const forceNetwork = coerceBool(args.force_network, false); // only about the network guard
+  const force = isExplicitTrue(args.force);               // only about a failed APK backup
+  const forceNetwork = isExplicitTrue(args.force_network); // only about the network guard
   const batchSize = Math.max(1, Math.min(parseInt(args.batch_size, 10) || DEFAULT_BATCH, 25));
 
   const props = await getProps(serial);
@@ -871,6 +909,7 @@ async function actRemove(serial, args) {
 
   const state = readState(ctx);
   const report = { mode, applied: [], failed: [], stopped: false, canary: [] };
+  const changed = new Map();
   report.snapshot_key = keyReport(ctx);
   report.network_guard = guardReport(guard);
   if (advisories.length) report.advisories = advisories;
@@ -909,9 +948,10 @@ async function actRemove(serial, args) {
       state.entries.push(entry);
       batchApplied.push(entry);
       report.applied.push(entry);
+      changed.set(entry.package, entry);
     }
 
-    await writeState(ctx, state);
+    await saveChanges(ctx, state, serial, [...changed.values()]);
 
     if (doCanary) {
       const c = await canaryCheck(serial, baseline);
@@ -923,11 +963,12 @@ async function actRemove(serial, args) {
           if (r.ok) {
             state.entries = state.entries.filter(x => x.package !== r.package);
             rolledBack.push(r.package);
+            changed.set(r.package, { ...changed.get(r.package), restored: true });
           } else {
             report.failed.push({ package: r.package, error: `rollback failed: ${r.error}` });
           }
         }
-        await writeState(ctx, state);
+        await saveChanges(ctx, state, serial, [...changed.values()]);
         report.stopped = true;
         report.rolled_back = rolledBack;
         report.reason = c.problems.join('; ');

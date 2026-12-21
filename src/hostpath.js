@@ -107,4 +107,26 @@ function checkHostPath(p, { roots = [], exact = [], setting = 'file_roots', what
   return resolved;
 }
 
-module.exports = { checkHostPath, HostPathError, inside, caseInsensitive };
+function checkProtectedPath(p, { directories = [], files = [] } = {}) {
+  const real = realWithTail(p);
+  let directory = false;
+  try { directory = fs.statSync(p).isDirectory(); }
+  catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e; }
+  const contains = blocked => directory && (inside(path.resolve(blocked), p) || inside(realWithTail(path.resolve(blocked)), real));
+  const refuseDirectory = (setting, blocked) => new HostPathError(`host_path ${p} is refused: this directory copy could include the protected ${setting} (${blocked}). Choose a separate directory or an explicit file path`);
+  for (const [setting, blocked] of directories) {
+    if (blocked && (inside(p, path.resolve(blocked)) || inside(real, realWithTail(path.resolve(blocked)))))
+      throw new HostPathError(`host_path ${p} is refused: it is inside the protected ${setting} directory (${blocked}), even when allowed by file_roots`);
+    if (blocked && contains(blocked)) throw refuseDirectory(setting + ' directory', blocked);
+  }
+  for (const [setting, blocked] of files) {
+    if (!blocked) continue;
+    const resolved = path.resolve(blocked), realBlocked = realWithTail(resolved);
+    if ((inside(p, resolved) && inside(resolved, p)) || (inside(real, realBlocked) && inside(realBlocked, real)))
+      throw new HostPathError(`host_path ${p} is refused: it is the protected ${setting} (${blocked}), even when allowed by file_roots`);
+    if (contains(blocked)) throw refuseDirectory(setting, blocked);
+  }
+  return p;
+}
+
+module.exports = { checkHostPath, checkProtectedPath, HostPathError, inside, caseInsensitive };

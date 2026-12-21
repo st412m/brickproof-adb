@@ -191,6 +191,7 @@ test('after a reconnect: adb_app list and a default dry run are repeated, disabl
     const { state, fake } = setup([
       { match: '^connect 192\\.0\\.2\\.62:5555$', stdout: 'connected to 192.0.2.62:5555\n' },
       { match: ruleMatch, once: true, ...LOST },
+      { match: 'pm list packages -d', stdout: '@@all@@\npackage:android\npackage:com.example.tv\n@@system@@\npackage:android\n@@disabled@@\n@@end@@\n' },
       { match: '.', stdout: '' },
     ]);
     fs.writeFileSync(path.join(state, 'devices.json'), JSON.stringify({ devices: ['192.0.2.62:5555'] }));
