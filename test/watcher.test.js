@@ -359,3 +359,163 @@ test('the timer: one interval of reconnect_interval, unref()\'d, cleared by stop
   assert.equal(cleared, handle);
   assert.equal(w.started, false);
 });
+
+test('listed pauses: unauthorized is marked once and listing does not change pause or saved state', async () => {
+  const raw = `List of devices attached\n${A}\tunauthorized transport_id:1\n`;
+  const { file, calls } = setup({ known: [A], rules: [{ match: '^devices -l$', stdout: raw }] });
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  const before = fs.readFileSync(file), mtime = fs.statSync(file).mtimeMs;
+  const out = (await session.devices({}))[0].text;
+  assert.equal(out, raw.trim() + ' (paused: unauthorized)');
+  assert.equal(out.includes('Known, not connected now:'), false);
+  assert.equal(session.pausedReason(A), 'unauthorized');
+  assert.equal(session.pausedBefore(A, mark), true, 'not cleared or replaced by another pause');
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(fs.statSync(file).mtimeMs, mtime);
+  assert.deepEqual(calls(), ['devices -l']);
+});
+
+test('listed pauses: offline after adb_disconnect is marked once without changing the pause', async () => {
+  const raw = `List of devices attached\n${A}\toffline transport_id:1\n`;
+  const { fake, calls } = setup({ known: [A], rules: [
+    { match: '^disconnect$', stdout: '' },
+    { match: '^devices -l$', stdout: raw },
+  ] });
+  await session.disconnect({});
+  const mark = session.pauseMark();
+  fake.clearLog();
+  const out = (await session.devices({}))[0].text;
+  assert.equal(out, raw.trim() + ' (paused: adb_disconnect)');
+  assert.equal(out.includes('Known, not connected now:'), false);
+  assert.equal(session.pausedReason(A), 'adb_disconnect');
+  assert.equal(session.pausedBefore(A, mark), true);
+  assert.deepEqual(calls(), ['devices -l']);
+});
+
+test('listed pauses: device is unmarked and only a later watcher round ends its pause', async () => {
+  const raw = listing([A, 'device']);
+  const { w, calls } = setup({ known: [A], rules: [
+    { match: '^devices -l$', stdout: raw },
+    { match: '^devices$', stdout: raw },
+  ] });
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  assert.equal((await session.devices({}))[0].text, raw.trim());
+  assert.equal(session.pausedReason(A), 'unauthorized');
+  assert.equal(session.pausedBefore(A, mark), true);
+  assert.deepEqual(calls(), ['devices -l']);
+  await w.tick();
+  assert.equal(session.pausedReason(A), null);
+  assert.deepEqual(calls(), ['devices -l', 'devices']);
+});
+
+test('listed pauses: with two devices only the paused line changes', async () => {
+  const raw = `List of devices attached\n${A}\tunauthorized transport_id:1\n${B}   offline transport_id:2\n`;
+  const { calls } = setup({ known: [A, B], rules: [{ match: '^devices -l$', stdout: raw }] });
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  assert.equal((await session.devices({}))[0].text,
+    `List of devices attached\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\n${B}   offline transport_id:2`);
+  assert.equal(session.pausedReason(B), null, 'the read did not create a pause');
+  assert.equal(session.pausedBefore(A, mark), true);
+  assert.deepEqual(calls(), ['devices -l']);
+});
+
+test('listed pauses: other device states are marked, with idle addresses listed only once', async t => {
+  for (const state of ['offline', 'authorizing', 'connecting', 'unauthorized']) await t.test(state, async () => {
+    const raw = listing([A, state]);
+    setup({ known: [A, B], devices: [A], rules: [{ match: '^devices -l$', stdout: raw }] });
+    session.pause(A, 'adb_disconnect');
+    session.pause(B, 'unauthorized');
+    const mark = session.pauseMark();
+    const out = (await session.devices({}))[0].text;
+    assert.equal(out, raw.trim() + ' (paused: adb_disconnect)' +
+      `\nKnown, not connected now: ${B} (paused: unauthorized) (adb_connect reconnects; off or a new address: adb_devices discover=true)`);
+    assert.equal(out.split(A).length - 1, 1);
+    assert.equal(out.split(B).length - 1, 1);
+    assert.equal(session.pausedBefore(A, mark), true);
+    assert.equal(session.pausedBefore(B, mark), true);
+  });
+});
+
+test('listed pauses: existing same-device annotations stay unchanged', async () => {
+  const raw = listing([A, 'device'], [B, 'device'], [C, 'unauthorized']);
+  const props = '@@model@@\nBox\n@@serialno@@\nFAKE-BOX\n@@end@@\n';
+  const { fake } = setup({ known: [A, B, C], rules: [
+    { match: '^devices -l$', stdout: raw },
+    { match: '^-s .* shell .*ro\\.serialno', stdout: props },
+  ] });
+  require('../src/apps.js')._identityCache.clear();
+  const before = (await session.devices({}))[0].text;
+  assert.match(before, new RegExp(`${esc(B)}\\tdevice  same device as ${esc(A)}`));
+  session.pause(C, 'unauthorized');
+  session.pause(B, 'adb_disconnect');
+  const mark = session.pauseMark();
+  fake.clearLog();
+  const out = (await session.devices({}))[0].text;
+  assert.equal(out, before + ' (paused: unauthorized)');
+  assert.equal(session.pausedBefore(B, mark), true);
+  assert.equal(session.pausedBefore(C, mark), true);
+  assert.ok(!fake.log().some(a => a[0] === '-s' && a[1] === C));
+});
+
+test('unpaused listing with watcher off stays byte-identical, including CRLF and whitespace', async () => {
+  const raw = `List of devices attached\r\n${A}\tunauthorized  transport_id:1\r\n${B}   offline transport_id:2\r\n`;
+  session.configure({ reconnectInterval: 0 });
+  const fake = useFakeAdb([{ match: '^devices -l$', stdout: raw }]);
+  assert.equal((await session.devices({}))[0].text, raw.trim());
+  assert.equal(session.pausedReason(A), null);
+  assert.equal(session.pausedReason(B), null);
+  assert.deepEqual(fake.log(), [['devices', '-l']]);
+});
+
+test('listed pauses: only marked CRLF lines change and devices-setting-only pauses are visible', async () => {
+  const raw = `List of devices attached\r\n${A}\tunauthorized transport_id:1\r\n${B}   offline transport_id:2\r\n`;
+  setup({ devices: [A, B], rules: [{ match: '^devices -l$', stdout: raw }] });
+  session.pause(A, 'unauthorized');
+  assert.equal((await session.devices({}))[0].text,
+    `List of devices attached\r\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\r\n${B}   offline transport_id:2`);
+  assert.equal(session.pausedReason(B), null);
+});
+
+test('adb_connect on a paused listed unauthorized address does not disconnect it or guarantee another prompt', async () => {
+  const { fake, calls } = setup({ known: [A], rules: [
+    { match: '^devices -l$', stdout: listing([A, 'unauthorized']) },
+    { match: `^connect ${esc(A)}$`, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', stdout: listing([A, 'unauthorized']) },
+  ] });
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  await session.devices({});
+  fake.clearLog();
+  const restore = saveTiming({ unauthorizedMs: 0 });
+  try {
+    await assert.rejects(session.connect({ host: A }), e => e.unauthorized === true && e.message.startsWith(`already connected to ${A}\n`));
+  } finally { restore(); }
+  assert.deepEqual(calls(), [`connect ${A}`, 'devices']);
+  assert.equal(session.pausedReason(A), 'unauthorized');
+  assert.equal(session.pausedBefore(A, mark), true);
+});
+
+test('discovery bypass remains unchanged and may report a paused address without its mark', async t => {
+  setup({ known: [A] });
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  const D = require('../src/discover.js');
+  const discover = D.discover;
+  const stub = t.mock.method(D, 'discover', async options => discover({ ...options, deps: {
+    startServer: async () => ({ started: false, ms: 0 }),
+    mdns: async () => `List of discovered mdns services\nFAKE-BOX\t_adb._tcp\t${A}\n`,
+    devices: async () => listing([A, 'unauthorized']),
+    interfaces: {},
+    probe: async () => ({ open: [], probed: 0, timedOut: false }),
+    sleep: async () => {},
+  } }));
+  const out = (await session.devices({ discover: true }))[0].text;
+  assert.equal(stub.mock.callCount(), 1);
+  assert.deepEqual(stub.mock.calls[0].arguments, [{ scan: [] }]);
+  assert.ok(out.includes(A));
+  assert.equal(out.includes('paused:'), false);
+  assert.equal(session.pausedBefore(A, mark), true);
+});

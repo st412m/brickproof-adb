@@ -184,7 +184,14 @@ async function devices(args = {}) {
   let extra = idle.length ? `\nKnown, not connected now: ${idle.join(', ')} (adb_connect reconnects; off or a new address: adb_devices discover=true)` : '';
   if (!connected.length)
     extra += '\nNo device is connected. To find one on the network: adb_devices discover=true. A phone on a USB cable shows up here by itself once USB debugging is allowed on it.';
-  return text((await markSameDevice(out.trim()) || 'No devices') + extra);
+  const marked = (await markSameDevice(out.trim()) || 'No devices').split('\n').map((line, i) => {
+    if (i === 0) return line;
+    const [serial, state] = line.trim().split(/\s+/);
+    const reason = pausedReason(serial);
+    if (!reason || state === 'device') return line;
+    return line.replace(/(\r?)$/, ` (paused: ${reason})$1`);
+  }).join('\n');
+  return text(marked + extra);
 }
 
 // The longest a device may take to tell its key to adb_devices.
