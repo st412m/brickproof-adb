@@ -8,6 +8,14 @@ On start the server removes temporary directories (`brickproof-*` in the system 
 
 `manifest.json` describes the Claude Desktop extension: Claude Desktop starts `src/main.js` with its own Node.js, the folders of its form as arguments and the other fields as environment variables. `tools/pack-mcpb.mjs` builds the `.mcpb` from an `npm pack` tarball; `.github/workflows/mcpb.yml` does the same for a release.
 
+## Legacy and modern MCP requests
+
+Both transports accept MCP 2026-07-28 alongside legacy initialize-based clients (2025-06-18, 2025-03-26 and 2024-11-05). A request is modern when params._meta contains io.modelcontextprotocol/protocolVersion, its method is server/discover, or HTTP carries exactly one MCP-Protocol-Version header equal to 2026-07-28 and the method is not initialize. Classification is per request, not per connection. A batch containing a modern metadata/discovery request is refused atomically; the modern HTTP header also refuses a batch without initialize. Other batches retain legacy handling.
+
+Modern validation checks notifications first (no id: ignore without executing), then id type, method type, params/metadata/version shape, HTTP header agreement, supported version, client capabilities and supported method, in that order. HTTP requires one matching version and Mcp-Method header, plus Mcp-Name for tools/call; encoded names require canonical base64 and valid UTF-8. Header mismatch is -32020/400, unsupported revision -32022/400, and unknown methods -32601/404. Invalid tool parameters and unknown tool names use -32602 at HTTP 200; tool failures remain tool results. Stdio uses the same checks without HTTP headers or statuses. Both eras share execution, notes, error redaction and tool logging.
+
+Modern server/discover and tools/list return complete results with server identity, zero TTL and private cache scope; discovery advertises only 2026-07-28. Older revisions still use initialize; 2025-11-25 is not added to that list. There are no subscriptions/listen, x-mcp-header, SSE or structuredContent; GET and DELETE return 405. Cancellation notifications are ignored and closing a connection does not stop an adb action already started. Host/Origin checks remain limited to localhost binds; elsewhere only the token protects the endpoint, unlike the all-connection Origin check required by the [HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+
 ## Modules
 
 | Module | Responsibility |
@@ -16,10 +24,10 @@ On start the server removes temporary directories (`brickproof-*` in the system 
 | `cli.js` | commands, the start lines, `check`, `set`, `get-adb` |
 | `config.js` | flags, environment, the settings file and `set`, the settings directories and the Downloads folder per system |
 | `token.js` | the HTTP token |
-| `http.js` | the HTTP listener: token, Host/Origin, protocol version header, Accept, the 1 MiB body limit |
+| `http.js` | the HTTP listener: token, Host/Origin, Accept, the 1 MiB body limit, modern/legacy routing and transport statuses |
 | `body.js` | reads a request body up to a limit; past it drains within a budget and sends the 413 |
 | `stdio.js` | newline-delimited JSON-RPC on stdin/stdout |
-| `server.js` | the dispatcher; argument masking and error redaction for the tool log |
+| `server.js` | legacy and per-request modern dispatch, metadata/header validation, shared tool execution, masking and error redaction |
 | `registry.js` | tool schemas (`tools/list`) and `tools/call` |
 | `adb.js` | the one way to run adb, failure texts, device-shell quoting, argument coercion, temp directories |
 | `hostpath.js` | the host path check |

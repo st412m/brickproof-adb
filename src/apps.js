@@ -266,7 +266,7 @@ async function writeState(ctx, state, renameOpts) {
 async function saveChanges(ctx, state, serial, changes) {
   try { return await writeState(ctx, state); }
   catch (e) {
-    const adbCmd = `adb -s ${sq(serial)}`;
+    const adbCmd = serial ? `adb -s ${sq(serial)}` : 'adb';
     const manual = changes.map(entry => {
       const pkg = sq(entry.package);
       if (entry.restored) return `${entry.package}: restored during this call; no removal remains to undo.`;

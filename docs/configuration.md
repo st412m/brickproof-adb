@@ -14,7 +14,7 @@ brickproof-adb set allow_shell
 
 The Claude Desktop extension and the Home Assistant app keep their settings in their own forms; change them there.
 
-No tool changes a setting: the safety switches `allow_shell` and `allow_uninstall` are always turned on by a person.
+There is no tool dedicated to changing settings; change the safety switches `allow_shell` and `allow_uninstall` in the settings source used by the server, then restart it.
 
 ## Where settings come from
 
@@ -48,7 +48,7 @@ The file is JSON. An unknown key or a wrong value stops the start with the list 
 | `allowed_hosts` | — | `[]` | host names accepted in `Host` and `Origin` on a localhost bind, besides localhost |
 | `log_requests` | `BRICKPROOF_LOG_REQUESTS` | `false` | `[req]` and `[tool]` lines in stderr |
 | `allow_shell` | `BRICKPROOF_ALLOW_SHELL` | `false` | `adb_shell`, and `CALL` intents of `adb_app action=launch` |
-| `allow_uninstall` | `BRICKPROOF_ALLOW_UNINSTALL` | `false` | `adb_app mode=uninstall` |
+| `allow_uninstall` | `BRICKPROOF_ALLOW_UNINSTALL` | `false` | package removal and uninstall-dialog intents through `adb_app` |
 | `file_roots` | `BRICKPROOF_FILE_ROOTS` | the Downloads folder | host folders for `adb_push`, `adb_pull`, `adb_install` |
 | `devices` | `BRICKPROOF_DEVICES` | `[]` | hosts connected at start and kept connected, besides the remembered ones; `ip` means `ip:5555` |
 | `reconnect_interval` | `BRICKPROOF_RECONNECT_INTERVAL` | `60` | seconds between two checks that reconnect `devices` and the remembered devices; `0` turns the checks off, otherwise 15–3600 |
@@ -73,7 +73,7 @@ adb_shell is disabled: the server option allow_shell is off. To enable it, run `
 
 ## `allow_uninstall`
 
-Off by default; `mode=disable` is reversible and covers nearly every case. Turning it on bypasses nothing else: the protected set, the network guard, the account canary and the mandatory APK backup still apply, and the call still needs `dry_run=false`.
+Off by default; prefer `mode=disable` when removal is unnecessary. The switch permits package uninstalling and uninstall-dialog intents through `adb_app`. Package removal still checks protected packages and live network clients, previews by default, and uses backup and canary checks unless explicitly overridden; see [safety.md](safety.md#uninstalling-is-off-by-default).
 
 ## `file_roots`
 
@@ -96,7 +96,7 @@ brickproof-adb set reconnect_interval 0
 
 `adb devices` is answered by the adb server from its own list, so a check costs a device nothing. Only an address that is not connected gets a connection attempt, once per interval.
 
-An address that is still `unauthorized` about 5 s after such a connect is paused: every attempt shows the device's prompt to allow debugging, and on a laptop away from home the same address can belong to someone else's device. Once you confirm the prompt on the device, adb lists it as `device` and the next check ends the pause by itself; `adb_connect` and a restart of the server end it too. `adb_disconnect` pauses addresses as well, see above, and such a pause also ends once the device is connected again by any means. A paused address is never connected by these checks. `adb_devices` lists the remembered addresses and those of the `devices` setting that are not connected, marks the latter `(devices setting)` and a paused one `(paused: unauthorized)` or `(paused: adb_disconnect)`.
+An address that is still `unauthorized` about 5 s after such a connect is paused: repeated attempts can show debugging prompts, and an address can later belong to another device. Once you confirm the prompt, adb lists it as `device` and the next check ends the pause. A manual `adb_connect` retries an existing unauthorized connection once and ends the pause only after the device allows this computer; restarting the server clears in-memory pauses. `adb_disconnect` pauses addresses as well, see above, and such a pause also ends once the device is connected again by any means. A paused address is never connected by these checks. `adb_devices` marks paused addresses even when adb still lists them, except those already listed as `device`; listing itself does not end the pause.
 
 The checks never change `devices.json` and never read anything off a device; remembering stays with `adb_connect`. In stderr there is a line for a device reconnected, for an address paused, and for a failure only when a series of failures starts and when it ends: a device that sleeps all night writes two lines, not one a minute.
 
@@ -111,7 +111,7 @@ Turns on two kinds of lines in stderr:
 - `[req]` per HTTP request: time, client address, method, path with the token masked, status, size;
 - `[tool]` per tool call: time, tool, arguments, outcome, duration.
 
-Arguments are masked before they are cut to 300 characters: `adb_text` `text` becomes its length, `adb_pair` `code` and any key named like a password, secret or token become `***`. The same secrets are removed from error texts. `adb_shell` `command` is logged as it is.
+Arguments are masked before they are cut to 300 characters: `adb_text` `text` becomes its length, `adb_pair` `code` and any key named like a password, secret or token become `***`. Typed text and pairing codes are redacted from exception messages except for one-character values; other results and notes are not comprehensively redacted. `adb_shell` `command` is logged as it is.
 
 ## `check`
 

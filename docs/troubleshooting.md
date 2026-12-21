@@ -43,7 +43,7 @@ An address read off the device works without the search: `adb_connect host=192.0
 
 Confirm the prompt to allow debugging on the device screen, with "Always allow" checked. The prompt appears for each new machine (each adb key); if the screen is off, wake the device first so it shows.
 
-When a connect at start or the server's own reconnect finds a device asking to allow debugging, it stops trying that address so the prompt does not come back every minute; `adb_devices` marks it `(paused: unauthorized)`. Confirm the prompt on the device: once adb lists it as `device`, the next check ends the pause. `adb_connect` and a restart of the server end it too.
+When a connect at start or the server's own reconnect finds a device asking to allow debugging, it stops trying that address so the prompt does not come back every minute; `adb_devices` marks it `(paused: unauthorized)` even while adb still lists it. Listing alone does not end a pause. Confirm the prompt: once adb lists it as `device`, the next check ends the pause. A manual `adb_connect` retries an existing unauthorized connection once to ask again; it ends the pause only after approval. Restarting the server clears its in-memory pauses.
 
 ## `INSTALL_FAILED_VERIFICATION_FAILURE`
 
@@ -67,7 +67,7 @@ host_path /home/me/Downloads/x.apk is outside the allowed directories (file_root
 The snapshot file …/state.json is damaged (…); it was moved to …/state.json.broken-2026-10-19T10-00-00Z.
 ```
 
-The call that found it did nothing on the device. The damaged file is kept as it was and never overwritten or removed; `adb_app action=state` lists it. Its rollback entries are not used automatically: read the file to undo those changes by hand (`adb_app action=enable` for disabled packages). The next call starts an empty snapshot.
+The snapshot operation that found damaged contents changed no packages; `adb_app action=state` lists the retained file. Its rollback entries are not used automatically: read the file to undo those changes by hand (`adb_app action=enable` for disabled packages). The next call uses a valid older snapshot if available, otherwise an empty one. Read-permission errors refuse without moving the file.
 
 ## A black screenshot
 
@@ -95,7 +95,7 @@ Both guards say what stopped the call: the protected set names the packages and 
 
 ## `restore` does not find a snapshot
 
-Snapshots live on the machine that made the change, under its `store`; `adb_app action=state` shows which directory and key this call uses. A device without a usable serial number keeps one snapshot per connection; the result of every `adb_app` change says so. Snapshots from ha-adb-mcp 1.x are read from their old directory; those taken there without `serial` (directory `default`) are not, because they may belong to any device.
+Snapshots are local by default, under the configured `store`; restore needs access to the same files, and `adb_app action=state` shows the directory and key this call uses. A shared store has no machine isolation. A device without a usable serial number keeps one snapshot per connection; snapshot results say so. Snapshots from ha-adb-mcp 1.x are read from their old directory; those taken there without `serial` (directory `default`) are not, because they may belong to any device.
 
 ## A call fails with `timed out after N s`
 

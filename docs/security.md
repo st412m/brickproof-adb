@@ -40,6 +40,8 @@ There is no rate limiting. brickproof-adb is a server for one person, behind a t
 
 Windows and macOS compare without regard to letter case. The check happens before anything is read, written or created.
 
+Even inside file_roots, `adb_pull` refuses the configured store, state directory and loaded settings file; `adb_push` refuses the state directory and settings file. A directory containing one of these protected paths is also refused: give the full unprotected file name or use a separate folder. Store APKs can still be installed; generic push can read them only when the store is outside the state directory.
+
 ## The adb server
 
 The server uses the adb server on `127.0.0.1:5037` that any adb client on the machine shares; it never starts, stops or moves it. The adb server has no authentication: anything that reaches its port controls every connected device. Do not expose port 5037.
@@ -54,11 +56,11 @@ The adb key the devices trust is `~/.android/adbkey` of the user that runs the s
 
 ## Settings that only a person changes
 
-No tool writes a setting. `allow_shell`, `allow_uninstall` and `file_roots` change only through `brickproof-adb set`, the settings file, the environment, or the form of the extension or the Home Assistant app — and take effect after a restart.
+There is no tool dedicated to changing settings. Change `allow_shell`, `allow_uninstall` and `file_roots` through `brickproof-adb set`, the settings file, the environment, or the form of the extension or the Home Assistant app; changes take effect after a restart.
 
 ## What `log_requests` shows
 
-`[req]` lines carry the client address, the method, the path with the token masked, the status and the size. `[tool]` lines carry the tool, its arguments and the outcome: typed text as its length, pairing codes and keys named like secrets as `***`, the same secrets removed from error texts. `adb_shell` commands are logged as they are; type secrets with `adb_text`. Logs go to stderr only.
+`[req]` lines carry the client address, the method, the path with the token masked, the status and the size. `[tool]` lines carry the tool, its arguments and the outcome: typed text as its length, pairing codes and keys named like secrets as `***`. Typed text and pairing codes are redacted from exception messages except for one-character secrets; other results and appended notes are not comprehensively redacted. `adb_shell` commands are logged as they are; type secrets with `adb_text`. Logs go to stderr only.
 
 ## What a leaked token gives
 

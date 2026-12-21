@@ -40,7 +40,7 @@ error: device offline. The TCP session died (device slept or rebooted) - run adb
 
 ### `adb_devices`
 
-Lists connected devices with serial, state and description (`adb devices -l`), and the remembered addresses and those of the `devices` setting that are not connected now, the latter marked `(devices setting)`, a paused one `(paused: unauthorized)` or `(paused: adb_disconnect)`. Every other tool takes `serial` from here; it may be left out when exactly one device is connected. When no device is connected, the answer ends with a pointer to `discover=true`; so does a "device not found" error of any tool. A phone on a USB cable and a phone paired over Wireless debugging need no search: adb shows them by itself. One device listed under several serials (USB, `ip:port`, the mDNS name of a paired phone) is marked `same device as <first serial>` by its model and serial number.
+Lists connected devices with serial, state and description (`adb devices -l`), and the remembered addresses and those of the `devices` setting that are not connected now, the latter marked `(devices setting)`. A paused address has `(paused: unauthorized)` or `(paused: adb_disconnect)` even when adb still lists it; a connected device is not marked paused. Listing does not end a pause. Every other tool takes `serial` from here; it may be left out when exactly one device is connected. When no device is connected, the answer ends with a pointer to `discover=true`; so does a "device not found" error of any tool. A phone on a USB cable and a phone paired over Wireless debugging need no search: adb shows them by itself. One device listed under several serials (USB, `ip:port`, the mDNS name of a paired phone) is marked `same device as <first serial>` by its model and serial number.
 
 `discover=true` searches the network instead (about 10 s) and connects nothing; call it whenever needed, as often as needed — the server never scans in the background: devices that announce Wireless debugging over mDNS, and port 5555 in the home network (see [installation.md](installation.md#finding-devices)). Each device comes with the next step:
 
@@ -54,7 +54,7 @@ When the search had to start the adb server, the answer says how long that took,
 
 ### `adb_connect`
 
-Connects a network device: `host` is `ip` (port 5555 implied) or `ip:port`. A refused connection is an error, not a success text. While the device has not allowed this computer yet (adb still lists it as `unauthorized` after about 5 s; a trusted device can show it for a moment), the call is an error too: confirm the prompt on the device's screen, waking the device first if its screen is off, and call `adb_connect` again; nothing is remembered. An address adb lists as `device` is remembered, with the device's identity (model and serial number), and the server keeps it connected (see `reconnect_interval` in configuration.md); a connect also ends a pause of that address. When the same device answers at a new address (the router handed out another one), the new address replaces the old; the answer says so. The random ports of Wireless debugging are not remembered: adb reconnects paired phones by itself.
+Connects a network device: `host` is `ip` (port 5555 implied) or `ip:port`. A refused connection is an error, not a success text. If adb reports an existing connection that remains unauthorized after settling, the tool disconnects and reconnects it once to ask for approval again. If it is still unauthorized, wake the screen and confirm the prompt, then call again; a failed attempt neither ends the pause nor remembers a new address. Once adb lists the address as `device`, the call ends its pause, remembers its identity (model and serial number) and keeps it connected (see `reconnect_interval` in configuration.md). When the same device answers at a new address (the router handed out another one), the new address replaces the old; the answer says so. The random ports of Wireless debugging are not remembered: adb reconnects paired phones by itself.
 
 ### `adb_disconnect`
 
@@ -156,11 +156,11 @@ To reinstall an app exactly, `pm path <pkg>` on a device that has it lists its s
 
 ### `adb_app`
 
-Package operations with guard rails: `list`, `info`, `protected`, `state` read; `launch` and `stop` act at once; `disable`, `uninstall`, `enable`, `restore` and `clear` default to a dry run. Only boolean false or the trimmed, case-insensitive string false applies those five actions. `backup` writes into the store and runs at once unless a dry run is requested. The guard rails, snapshots and rollback are described in [safety.md](safety.md).
+Package operations with guard rails: `list`, `info`, `protected`, `state` read; `launch` and `stop` act at once; `disable`, `uninstall`, `enable`, `restore` and `clear` default to a dry run. Only boolean false or the trimmed, case-insensitive string false applies those five actions. Stop and backup keep their immediate default when dry_run is absent, null or empty; other supplied values preview unless explicitly false. `backup` writes APKs into the store, not app data. The guard rails, snapshots and rollback are described in [safety.md](safety.md).
 
 `clear` refuses protected packages even in a dry run; `force` and `force_network` do not override the protected set. It wipes data permanently, creates no rollback snapshot, and reports a failed or missing success response per package while continuing with the other targets. Restore cannot recover cleared data. `stop` skips the protected set because the app can run again; both actions check installed packages and the network guard before any target is changed.
 
-`action=uninstall` is shorthand for `action=disable mode=uninstall` and needs `allow_uninstall`. The former `adb_uninstall` tool was removed because it bypassed this setting and the removal guards. Its name now returns a pointer to `adb_app`. The `keep_data` option and removal for all users are no longer offered; this path uses `--user 0`. Removal is verified by reading the package list after each batch, with failures and device warnings included in the report.
+`action=uninstall` is shorthand for `action=disable mode=uninstall` and needs `allow_uninstall`. The former `adb_uninstall` tool was removed because it bypassed this setting and the removal guards. Its name now returns a pointer to `adb_app`. The `keep_data` option and removal for all users are no longer offered; this path uses `--user 0`. Removal is verified by reading the package list after each batch; if that list is unavailable or incomplete, accepted device answers are marked not verified.
 
 ```
 adb_app action=list filter=user q=example
@@ -182,14 +182,16 @@ adb_app action=launch intent_action=android.settings.APPLICATION_DETAILS_SETTING
 
 `intent_action` defaults to `android.intent.action.VIEW` when `uri` is set. `extras` maps a string to `--es`, a boolean to `--ez`, a 32-bit integer to `--ei`, a larger one to `--el`, and refuses anything else by key. One package in `packages` narrows the handler (`-p`); more than one is refused. A chooser dialog opened by the launch is closed with one BACK and reported; no second key is sent.
 
+DELETE and UNINSTALL_PACKAGE intents require `allow_uninstall`; CALL-family intents require `allow_shell`. Case variants cannot bypass these checks, and action names with surrounding spaces are invalid. Input tools can still uninstall through the device's own screens.
+
 ## Files
 
 ### `adb_push`
 
-Copies a file from `file_roots` to the device; a file of the same name there is overwritten.
+Copies a file from `file_roots` to the device; a file of the same name there is overwritten. The state directory and loaded settings file, and directories containing them, are refused as sources.
 
 ### `adb_pull`
 
-Copies a file from the device into `file_roots`; a file of the same name is overwritten and missing directories are created.
+Copies a file from the device into `file_roots`; a file of the same name is overwritten and missing directories are created. The store, state directory and loaded settings file, and directories containing them, are refused as destinations; use a full unprotected file name or a separate folder.
 
 A host path outside `file_roots` is refused before anything is read, written or created; see [security.md](security.md#file-roots).

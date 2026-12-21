@@ -245,6 +245,42 @@ test('snapshot failure after user removal names the saved APKs for manual instal
   } finally { fs.writeFileSync = original; }
 });
 
+test('manual recovery commands follow the optional serial for shell and APK undo', async t => {
+  for (const serial of [undefined, SERIAL]) for (const kind of ['disable', 'uninstall-system', 'uninstall-user']) {
+    await t.test(`${kind}: ${serial || 'omitted'}`, async t => {
+      const mode = kind === 'disable' ? 'disable' : 'uninstall';
+      const system = kind === 'uninstall-system' ? [PKG] : [];
+      const { dir, calls } = setup(t, [
+        { match: '^get-serialno$', stdout: SERIAL + '\n' },
+        { match: 'pm list packages -d', stdout: list(ALL, [], system), once: true },
+        { match: 'pm list packages -d', stdout: mode === 'disable' ? list(ALL, [PKG]) : list(ALL.filter(p => p !== PKG)) },
+        { match: 'pm disable-user|pm uninstall', stdout: 'Success\n' },
+      ]);
+      if (kind === 'uninstall-user') {
+        const backup = path.join(dir, 'apk', PKG, '0'); fs.mkdirSync(backup, { recursive: true });
+        fs.writeFileSync(path.join(backup, 'base.apk'), 'APK');
+      }
+      const original = fs.writeFileSync;
+      fs.writeFileSync = function (p, ...args) {
+        if (String(p).includes('state.json.tmp')) throw new Error('injected disk failure');
+        return original.call(this, p, ...args);
+      };
+      try {
+        await assert.rejects(P.adbApp({ action: mode, ...(serial === undefined ? {} : { serial }), packages: [PKG],
+          dry_run: false, backup: kind === 'uninstall-user', force: true, canary: false }), e => {
+          const prefix = serial === undefined ? 'adb' : `adb -s '${SERIAL}'`;
+          const undo = kind === 'disable' ? 'shell pm enable' : kind === 'uninstall-system' ? 'shell cmd package install-existing' : 'install -r';
+          assert.ok(e.message.includes(`manual undo: ${prefix} ${undo}`), e.message);
+          assert.doesNotMatch(e.message, /undefined/);
+          if (serial === undefined) assert.doesNotMatch(e.message, /adb -s /);
+          return true;
+        });
+      } finally { fs.writeFileSync = original; }
+      assert.equal(calls().filter(c => /pm disable-user|pm uninstall/.test(c)).length, 1);
+    });
+  }
+});
+
 test('canary explicitly reports account check skipped when baseline or post-batch count is unavailable', async t => {
   for (const unavailable of ['before', 'after', 'both']) await t.test(unavailable, async t => {
     const rules = [{ match: 'pm list packages -d', stdout: list(), once: true },

@@ -1,15 +1,22 @@
 # Changelog
 
-## 1.2.0 — Unreleased
+## 1.2.0 — 2026-12-21
+
+### Added
+- **Current MCP clients connect directly.** MCP 2026-07-28 is supported over HTTP and stdio; older clients continue to connect as before.
 
 ### Removed
-- **`adb_uninstall`.** It bypassed `allow_uninstall` and the package safety checks. Use `adb_app action=uninstall`, which requires `allow_uninstall` and uses the removal guards, dry run and snapshot path. The old name returns migration advice instead of executing a removal. The `keep_data` flag and removal for all users are no longer offered.
+- **`adb_uninstall`.** It removed an app at once even with `allow_uninstall` off, without a preview, a backup or the safety checks. Use `adb_app action=uninstall`, which has all of them; the old name now only says so. Keeping the app's data and removing it for all users are no longer offered.
 
 ### Fixed
-- **Close remaining safety bypasses.** Ambiguous stop/backup previews stay dry; only an explicit true overrides backup or network checks. Uninstall intents respect `allow_uninstall`, file transfers protect server state, settings and snapshots, and incomplete package lists stop changes.
-- **Explain incomplete recovery checks.** A snapshot write failure names packages already changed and their manual recovery steps, then stops the batch sequence. A canary says when its account comparison could not run.
-- **Safer data clearing.** `adb_app action=clear` now refuses protected packages, including in a dry run, and says that the data cannot be restored. Clear and stop reject packages not listed as installed. A clear failure is reported for that package while the other targets are still processed; blind network warnings are no longer doubled.
-- **Ambiguous safety flags keep protections on.** For actions that default to a dry run, only an explicit false applies the change, using the same rule as installation. Ambiguous backup and canary values no longer disable those protections.
+- **A TV waiting for debugging approval stays visible as paused.** `adb_devices` now marks paused addresses even when adb still lists them. `adb_connect` retries a refused connection so the prompt can be answered; the pause ends only when the device allows this computer.
+- **Clearing data respects protected apps.** `adb_app action=clear` refuses protected packages and warns that wiped data cannot be restored.
+- **An unclear dry-run value no longer applies changes.** Only an explicit false applies actions that preview by default; stop and backup keep their immediate default but preview other unclear values.
+- **Uninstall dialogs respect the removal switch.** Launching an uninstall dialog through `adb_app` now requires `allow_uninstall`, just like removing an app directly.
+- **Pulling files cannot target the server's own settings, state or snapshots.** File transfers refuse protected server paths even inside an allowed folder, including whole folders that contain them.
+- Missing apps, failed clears, incomplete package lists and unavailable safety checks are reported more clearly; backup and network overrides require an explicit true, and a failed snapshot save stops later removal batches with manual recovery advice.
+
+Settings are unchanged.
 
 ## 1.1.0 — 2026-12-06
 
