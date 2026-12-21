@@ -11,6 +11,7 @@
 const { TOOLS, callTool } = require('./registry.js');
 const { escapeInputText, sq, collectNotes } = require('./adb.js');
 const { VERSION } = require('./version.js');
+const { isUtf8 } = require('node:buffer');
 
 let LOG_REQUESTS = false;
 let logSink = line => process.stderr.write(line + '\n');
@@ -109,6 +110,129 @@ function logTool(name, args, t0, outcome) {
 
 // The client's version is echoed when supported, otherwise the newest one.
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const MODERN_PROTOCOL_VERSIONS = ['2026-07-28'];
+const PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion';
+const CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function headerValues(rawHeaders, name) {
+  const values = [];
+  for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
+    if (String(rawHeaders[i]).toLowerCase() === name) values.push(String(rawHeaders[i + 1]));
+  }
+  return values;
+}
+
+function hasModernHeader(rawHeaders) {
+  const versions = headerValues(rawHeaders, 'mcp-protocol-version');
+  return versions.length === 1 && versions[0] === MODERN_PROTOCOL_VERSIONS[0];
+}
+
+function isModernRequest(body, rawHeaders) {
+  if (!isObject(body)) return false;
+  return (isObject(body.params) && isObject(body.params._meta) && Object.hasOwn(body.params._meta, PROTOCOL_VERSION)) ||
+    body.method === 'server/discover' ||
+    (rawHeaders !== undefined && body.method !== 'initialize' && hasModernHeader(rawHeaders));
+}
+
+function modernBatchError(body, rawHeaders) {
+  if (!Array.isArray(body)) return null;
+  if (!body.some(r => isModernRequest(r)) &&
+      !(rawHeaders !== undefined && hasModernHeader(rawHeaders) && !body.some(r => isObject(r) && r.method === 'initialize'))) return null;
+  const transport = rawHeaders === undefined ? '' : ' per POST';
+  return { jsonrpc: '2.0', id: null, error: { code: -32600,
+    message: `Invalid Request: protocol 2026-07-28 takes one request${transport}, not a batch` } };
+}
+
+function decodeHeaderValue(value) {
+  if (!value.startsWith('=?base64?') || !value.endsWith('?=')) return value;
+  const encoded = value.slice(9, -2);
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64') !== encoded || !isUtf8(bytes)) return null;
+  return bytes.toString('utf8');
+}
+
+function modernHeaderMismatch(body, rawHeaders) {
+  const expected = [
+    ['MCP-Protocol-Version', body.params._meta[PROTOCOL_VERSION]],
+    ['Mcp-Method', body.method],
+  ];
+  if (body.method === 'tools/call') expected.push(['Mcp-Name', body.params.name]);
+  for (const [name, value] of expected) {
+    const values = headerValues(rawHeaders, name.toLowerCase());
+    if (values.length !== 1) return `Header mismatch: ${name} must appear exactly once`;
+    const decoded = name === 'Mcp-Name' ? decodeHeaderValue(values[0]) : values[0];
+    if (decoded === null || (typeof value === 'string' && decoded !== value)) return `Header mismatch: ${name} does not match the body`;
+  }
+  return null;
+}
+
+function clipped(value) {
+  return String(value).slice(0, 60);
+}
+
+async function handleModernRequest(body, rawHeaders) {
+  if (!Object.hasOwn(body, 'id')) return { status: 202, response: null };
+  const { id, method, params } = body;
+  const fail = (status, code, message, data, errorId = id) => ({ status, response: {
+    jsonrpc: '2.0', id: errorId, error: { code, message, ...(data === undefined ? {} : { data }) },
+  } });
+  if (typeof id !== 'string' && !Number.isInteger(id))
+    return fail(400, -32600, 'Invalid Request: id must be a string or integer', undefined, null);
+  if (typeof method !== 'string') return fail(400, -32600, 'Invalid Request: method must be a string');
+  if (!isObject(params)) return fail(400, -32602, 'Invalid params: params must be an object');
+  if (!isObject(params._meta)) return fail(400, -32602, 'Invalid params: params._meta must be an object');
+  const version = params._meta[PROTOCOL_VERSION];
+  if (typeof version !== 'string' || !version.length)
+    return fail(400, -32602, `Invalid params: ${PROTOCOL_VERSION} must be a non-empty string`);
+  if (rawHeaders !== undefined) {
+    const mismatch = modernHeaderMismatch(body, rawHeaders);
+    if (mismatch) return fail(400, -32020, mismatch);
+  }
+  if (!MODERN_PROTOCOL_VERSIONS.includes(version))
+    return fail(400, -32022, 'Unsupported protocol version', { supported: MODERN_PROTOCOL_VERSIONS, requested: clipped(version) });
+  if (!isObject(params._meta[CLIENT_CAPABILITIES]))
+    return fail(400, -32602, `Invalid params: ${CLIENT_CAPABILITIES} must be an object`);
+
+  const complete = result => ({ status: 200, response: { jsonrpc: '2.0', id, result: {
+    resultType: 'complete',
+    _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'brickproof-adb', version: VERSION } },
+    ...result,
+  } } });
+  if (method === 'server/discover') return complete({ supportedVersions: MODERN_PROTOCOL_VERSIONS,
+    capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'private' });
+  if (method === 'tools/list') return complete({ tools: TOOLS, ttlMs: 0, cacheScope: 'private' });
+  if (method === 'tools/call') {
+    if (typeof params.name !== 'string') return fail(200, -32602, 'Invalid params: name must be a string');
+    if (Object.hasOwn(params, 'arguments') && !isObject(params.arguments))
+      return fail(200, -32602, 'Invalid params: arguments must be an object');
+    if (!TOOLS.some(tool => tool.name === params.name)) return fail(200, -32602, `Unknown tool: ${clipped(params.name)}`);
+    return complete({ isError: false, ...await executeTool(params) });
+  }
+  return fail(404, -32601, `Method not found: ${clipped(method)}`);
+}
+
+async function executeTool(params) {
+  const t0 = Date.now();
+  const name = params && params.name;
+  const args = (params && params.arguments) || {};
+  try {
+    const { value: content, notes } = await collectNotes(() => callTool(name, args));
+    // No structuredContent: the tools declare no outputSchema.
+    const out = notes.length ? [...content, { type: 'text', text: notes.join('\n') }] : content;
+    logTool(name, args, t0, fmtOutcome(out));
+    return { content: out };
+  } catch (e) {
+    // One redaction for the log line and the client text alike.
+    const notes = e.adbNotes && e.adbNotes.length ? `\n${e.adbNotes.join('\n')}` : '';
+    const msg = redact(name, args, e.message) + notes;
+    logTool(name, args, t0, `ERROR: ${msg}`);
+    return { content: [{ type: 'text', text: `Error: ${msg}` }], isError: true };
+  }
+}
 
 function negotiateProtocolVersion(requested) {
   return SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
@@ -117,6 +241,7 @@ function negotiateProtocolVersion(requested) {
 async function handleMcpRequest(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: each request must be a JSON object' } };
+  if (isModernRequest(body)) return (await handleModernRequest(body)).response;
   const { id, method, params } = body;
 
   if (method === 'initialize') {
@@ -135,22 +260,7 @@ async function handleMcpRequest(body) {
   if (method === 'roots/list') return { jsonrpc: '2.0', id, result: { roots: [] } };
 
   if (method === 'tools/call') {
-    const t0 = Date.now();
-    const name = params && params.name;
-    const args = (params && params.arguments) || {};
-    try {
-      const { value: content, notes } = await collectNotes(() => callTool(name, args));
-      // No structuredContent: the tools declare no outputSchema.
-      const out = notes.length ? [...content, { type: 'text', text: notes.join('\n') }] : content;
-      logTool(name, args, t0, fmtOutcome(out));
-      return { jsonrpc: '2.0', id, result: { content: out } };
-    } catch (e) {
-      // One redaction for the log line and the client text alike.
-      const notes = e.adbNotes && e.adbNotes.length ? `\n${e.adbNotes.join('\n')}` : '';
-      const msg = redact(name, args, e.message) + notes;
-      logTool(name, args, t0, `ERROR: ${msg}`);
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `Error: ${msg}` }], isError: true } };
-    }
+    return { jsonrpc: '2.0', id, result: await executeTool(params) };
   }
 
   return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
@@ -159,5 +269,6 @@ async function handleMcpRequest(body) {
 module.exports = {
   init, TOOLS, handleMcpRequest,
   negotiateProtocolVersion, SUPPORTED_PROTOCOL_VERSIONS,
+  MODERN_PROTOCOL_VERSIONS, isModernRequest, modernBatchError, handleModernRequest,
   fmtArgs, redact, maskArgs, fmtOutcome,
 };

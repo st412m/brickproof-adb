@@ -23,6 +23,8 @@ function serveStdio({ input = process.stdin, output = process.stdout, dispatch =
       send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
       return;
     }
+    const batchError = S.modernBatchError(body);
+    if (batchError) { send(batchError); return; }
     const requests = Array.isArray(body) ? body : [body];
     const responses = [];
     for (const r of requests) {

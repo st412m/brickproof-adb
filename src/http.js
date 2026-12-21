@@ -188,10 +188,10 @@ function acceptsMcp(header) {
 }
 
 // /mcp, past the auth front. onTooLarge runs before a 413 is sent.
-async function transport(req, res, { onTooLarge }) {
+async function transport(req, res, { onTooLarge, onModernError }) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, mcp-session-id, mcp-protocol-version');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, mcp-session-id, mcp-protocol-version, mcp-method, mcp-name');
 
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
@@ -212,7 +212,7 @@ async function transport(req, res, { onTooLarge }) {
     B.sendTooLarge(req, res, 413, { 'Content-Type': 'application/json' }, JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `Request body too large (limit ${MAX_BODY_BYTES} bytes).` } }), r.destroy);
     return;
   }
-  await answer(req, res, r.body);
+  await answer(req, res, r.body, onModernError);
 }
 
 // An unexpected exception answers 500; the process keeps serving.
@@ -222,10 +222,20 @@ function internalError(res, e) {
   res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } }));
 }
 
-async function answer(req, res, raw) {
+async function answer(req, res, raw, onModernError) {
   let body;
   try { body = JSON.parse(raw.toString('utf8')); }
   catch { res.writeHead(400); res.end('Bad JSON'); return; }
+
+  const batchError = S.modernBatchError(body, req.rawHeaders);
+  if (batchError || S.isModernRequest(body, req.rawHeaders)) {
+    const { status, response } = batchError ? { status: 400, response: batchError } : await S.handleModernRequest(body, req.rawHeaders);
+    if (response === null) { res.writeHead(202); res.end(); return; }
+    if (response.error) onModernError(response.error.code);
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(response));
+    return;
+  }
 
   const versionError = protocolHeaderError(req.rawHeaders, body);
   if (versionError) {
@@ -296,6 +306,7 @@ function createHttpHandler({ token, host = DEFAULT_HOST, allowedHosts = [], logR
     }
     transport(req, res, {
       onTooLarge: () => { note = '(too large)'; log(`brickproof-adb: http ${req.method} 413 (body too large)`); },
+      onModernError: code => { note = `(${code})`; },
     }).catch(e => internalError(res, e));
   };
   listener.localGuards = localGuards;
