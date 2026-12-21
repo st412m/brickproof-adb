@@ -4,11 +4,13 @@ What keeps an assistant from breaking a device, layer by layer, and what is outs
 
 ## Dry run first
 
-Every `adb_app` action that changes the device's packages — `disable`, `uninstall`, `enable`, `restore` — and `clear` default to `dry_run=true`. (`backup` changes nothing on the device and runs at once.) The dry run returns the plan: each package, whether it is a system package, how it would be rolled back, the guard results and any advisories. Nothing is applied until the same call comes with `dry_run=false`. `adb_install` reports the same way and installs only with `dry_run=false`.
+`disable`, `uninstall`, `enable`, `restore` and `clear` default to `dry_run=true`; `adb_install` also reports without installing by default. Only boolean `false` or a string equal to `false` after trimming and ignoring case applies these actions; other values keep the dry run. An earlier dry run is not required. Disable/uninstall previews include the package plan, system status, rollback method, guard results and advisories; enable/restore previews list the targets and recovery method, while clear lists its targets and warns about data loss. `backup` reads the device and saves APK files to the store; it runs at once unless a dry run is requested.
+
+Clearing an app permanently wipes its data. It creates no data backup or rollback snapshot, and `adb_app action=restore` cannot recover that data. The dry run warns about this before applying.
 
 ## The protected set, read off the device
 
-Before `disable` or `uninstall` the server asks the device which packages it cannot live without:
+Before `disable`, `uninstall` or `clear` the server derives a protected set from these sources:
 
 - the current launcher;
 - the active input method;
@@ -29,13 +31,15 @@ The full set with every source: adb_app action=protected
 Nothing was applied. Remove them from the list by hand; the tool has no override.
 ```
 
+`stop` does not check the protected set: force-stopping a process does not remove its package or data, and the app can start again. It still checks the network guard. Both `stop` and `clear` refuse a package not listed as installed before changing any target.
+
 `adb_app action=protected` shows the whole set and a note for every source that could not be read. A source that failed is never silently treated as "nothing to protect".
 
 User packages with the same signals are not refused (their APK can be backed up and installed again), but the plan lists them as advisories.
 
 ## The network guard
 
-A package that serves a client outside the device right now is not disabled, uninstalled, stopped or cleared. The signal is read off the device: the package holds a listening TCP socket *and* a non-loopback address is connected to that same port. A listening socket alone does not count, nor does an outbound connection the app opened.
+A detected off-device client blocks disable, uninstall, stop and clear unless the network guard is overridden. If socket data cannot be read, the guard reports that it is blind and the action continues without that check. The signal is read off the device: the package holds a listening TCP socket *and* a non-loopback address is connected to that same port. A listening socket alone does not count, nor does an outbound connection the app opened.
 
 ```
 REFUSED (disable): the package is currently serving a client outside the device.
@@ -45,7 +49,7 @@ Nothing was applied. Repeat with force_network: true to override; `force` does n
 
 A socket of a uid shared by several packages cannot be tied to one of them; it is refused all the same, with the link stated as unproven. `force_network=true` lifts this guard and nothing else; `force` (go on after a failed APK backup) does not lift it.
 
-Every plan and report carries `network_guard` with a `status`:
+Disable/uninstall plans and reports carry `network_guard` with a `status`; stop/clear text reports show a warning when the guard is blind or overridden:
 
 | `status` | Meaning |
 |---|---|

@@ -156,7 +156,9 @@ To reinstall an app exactly, `pm path <pkg>` on a device that has it lists its s
 
 ### `adb_app`
 
-Package operations with guard rails: `list`, `info`, `protected`, `state` read; `launch`, `stop` and `clear` act at once (`clear` defaults to a dry run because it wipes data); `disable`, `uninstall`, `enable` and `restore` change state and default to a dry run; `backup` writes into the store and runs at once. The guard rails, snapshots and rollback are described in [safety.md](safety.md).
+Package operations with guard rails: `list`, `info`, `protected`, `state` read; `launch` and `stop` act at once; `disable`, `uninstall`, `enable`, `restore` and `clear` default to a dry run. Only boolean false or the trimmed, case-insensitive string false applies those five actions. `backup` writes into the store and runs at once unless a dry run is requested. The guard rails, snapshots and rollback are described in [safety.md](safety.md).
+
+`clear` refuses protected packages even in a dry run; `force` and `force_network` do not override the protected set. It wipes data permanently, creates no rollback snapshot, and reports a failed or missing success response per package while continuing with the other targets. Restore cannot recover cleared data. `stop` skips the protected set because the app can run again; both actions check installed packages and the network guard before any target is changed.
 
 `action=uninstall` is shorthand for `action=disable mode=uninstall` and needs `allow_uninstall`. The former `adb_uninstall` tool was removed because it bypassed this setting and the removal guards. Its name now returns a pointer to `adb_app`. The `keep_data` option and removal for all users are no longer offered; this path uses `--user 0`. Removal is verified by reading the package list after each batch, with failures and device warnings included in the report.
 

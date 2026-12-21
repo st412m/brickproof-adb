@@ -4,7 +4,7 @@
 
 Let an AI assistant look after your own Android devices — TV boxes first, phones and tablets too — over ADB, without bricking them.
 
-brickproof-adb is an MCP server. It gives Claude (or any MCP client) the screen, the input and the package manager of your devices. `adb_install` and the package-changing actions of `adb_app` default to a dry run. Disabling and uninstalling through `adb_app` use a protected set derived from the device, a network guard and snapshots. Restore can enable disabled packages and reinstall removed packages when the needed system image or APK backup is available.
+brickproof-adb is an MCP server. It gives Claude (or any MCP client) the screen, the input and the package manager of your devices, and puts guard rails where a careless call would hurt: installing, disabling, uninstalling and wiping data default to a dry run; disable, uninstall and clear refuse packages in a protected set read from the device; detected live network clients block those actions and stop unless the network guard is overridden; and successful disable/uninstall changes go into snapshots that restore attempts to undo. Clearing app data is permanent.
 
 It runs on Windows, macOS and Linux, in Docker, and as a Home Assistant app; devices connect over USB or the network.
 
@@ -129,7 +129,7 @@ The token is generated on the first start; `brickproof-adb token` shows it again
 
 ## Safety
 
-What protects your devices, and what does not: [docs/safety.md](docs/safety.md). Package-changing actions default to dry runs. `adb_app` checks protected packages before disabling or uninstalling, checks for live network clients, and records successful disable/uninstall changes in snapshots for restore. `adb_shell` and uninstalling through `adb_app` are off until you enable `allow_shell` and `allow_uninstall`, respectively. With `allow_shell` on, `adb_shell` can bypass these guards. No tool changes these switches; you do, with `brickproof-adb set` or in the settings of your app.
+What protects your devices, and what does not: [docs/safety.md](docs/safety.md). Installing, disabling, uninstalling and clearing data default to dry runs. `adb_app` checks protected packages before disable, uninstall and clear, and checks for live network clients before those actions and stop. Unreadable network data is reported as a blind guard. Successful disable/uninstall changes go into snapshots for restore; cleared data cannot be restored. `adb_shell` and uninstalling through `adb_app` are off until you enable `allow_shell` and `allow_uninstall`, respectively. With `allow_shell` on, `adb_shell` can bypass these guards. Configure these switches with `brickproof-adb set` or in the settings of your app.
 
 ## Limitations
 

@@ -36,7 +36,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   adb, adbSh, withSerial, sq, text, json,
-  coerceArray, coerceBool, coerceObject, ensureDir, sanitizeSerial, renameWithRetry,
+  coerceArray, coerceBool, coerceObject, isExplicitFalse, ensureDir, sanitizeSerial, renameWithRetry,
 } = require('./adb.js');
 const { checkHostPath } = require('./hostpath.js');
 const {
@@ -56,7 +56,7 @@ const READ_ONLY_ACTIONS = new Set(['list', 'info', 'protected', 'state']);
 /** The dry_run in force for an action: as passed, else its default; null for an action without one. */
 function dryRunOf(action, args) {
   const dflt = DRY_RUN_DEFAULT[action];
-  return dflt === undefined ? null : coerceBool(args.dry_run, dflt);
+  return dflt === undefined ? null : dflt ? !isExplicitFalse(args.dry_run) : coerceBool(args.dry_run, dflt);
 }
 
 const DEFAULT_HINTS = {
@@ -695,12 +695,16 @@ async function actStopOrClear(serial, args, action) {
   const dryRun = dryRunOf(action, args);  // clear wipes data: dry_run by default
   const forceNetwork = coerceBool(args.force_network, false);
 
-  // The network guard covers stop and clear too: the protected set is checked
-  // only for disable/uninstall, and a force-stop of the package that holds an
-  // integration's channel cuts it just the same, until the service restarts.
-  // `pm clear` also wipes the data (a remote's pairing). ⚠ stop defaults to
-  // dry_run=false.
-  const guard = await networkGuard(serial, packages, action === 'stop' ? 'force-stop' : 'clear', forceNetwork);
+  const pkgs = await listPackages(serial);
+  const unknown = packages.filter(p => !pkgs.all.includes(p));
+  if (unknown.length) throw new Error(`Not installed on the device: ${unknown.join(', ')}`);
+  const prot = action === 'clear' ? await protectedSet(serial, { packages: pkgs }) : null;
+  const guard = await networkGuard(serial, packages, action === 'stop' ? 'force-stop' : 'clear', forceNetwork, prot && prot.net);
+  if (prot) {
+    const hit = packages.filter(p => prot.packages.includes(p));
+    if (hit.length) throw new Error(formatProtectedRefusal(hit, prot.sources));
+  }
+  const blindNote = guard.blind ? `⚠ ${String(guard.note || '').replace(/^(?:⚠\s*)+/, '')}` : '';
 
   if (dryRun) {
     return text(`dry_run: ${action} for ${packages.length} package${packages.length === 1 ? '' : 's'}:\n` +
@@ -709,7 +713,8 @@ async function actStopOrClear(serial, args, action) {
         ? `\n\n⚠ force_network=true overrides the network guard for: ` +
           guard.overridden.map(h => `${h.package} (${h.serving.join(', ')})`).join('; ')
         : '') +
-      (guard.blind ? `\n\n⚠ ${guard.note}` : '') +
+      (blindNote ? `\n\n${blindNote}` : '') +
+      (action === 'clear' ? '\n\nData loss is permanent: adb_app action=restore cannot bring cleared data back.' : '') +
       `\n\nRepeat with dry_run=false to apply.`);
   }
 
@@ -717,12 +722,19 @@ async function actStopOrClear(serial, args, action) {
   if (guard.overridden.length)
     done.push(`⚠ force_network=true: the network guard is overridden for ` +
       guard.overridden.map(h => `${h.package} (${h.serving.join(', ')})`).join('; '));
-  if (guard.blind) done.push(`⚠ ${guard.note}`);
+  if (blindNote) done.push(blindNote);
 
   for (const p of packages) {
     const cmd = action === 'stop' ? `am force-stop ${sq(p)}` : `pm clear ${sq(p)}`;
-    const out = await adbSh(serial, `${cmd} 2>&1`);
-    done.push(`${p}: ${out.trim() || 'ok'}`);
+    if (action === 'clear') {
+      try {
+        const out = (await adbSh(serial, `${cmd} 2>&1`)).trim();
+        done.push(`${p}: ${out === 'Success' ? out : `FAILED: ${out || 'no success response'}`}`);
+      } catch (e) { done.push(`${p}: FAILED: ${e.message}`); }
+    } else {
+      const out = await adbSh(serial, `${cmd} 2>&1`);
+      done.push(`${p}: ${out.trim() || 'ok'}`);
+    }
   }
   return text(done.join('\n'));
 }
@@ -790,8 +802,9 @@ async function actRemove(serial, args) {
       `If removal is really needed rather than reversible disabling (mode=disable), ${OPTS.hints.allow_uninstall}.`);
 
   const dryRun = dryRunOf('disable', args);
-  const doCanary = coerceBool(args.canary, true);
-  const doBackup = coerceBool(args.backup, mode === 'uninstall');
+  const doCanary = !isExplicitFalse(args.canary);
+  const doBackup = args.backup === undefined || args.backup === null || args.backup === ''
+    ? mode === 'uninstall' : !isExplicitFalse(args.backup);
   const force = coerceBool(args.force, false);               // only about a failed APK backup
   const forceNetwork = coerceBool(args.force_network, false); // only about the network guard
   const batchSize = Math.max(1, Math.min(parseInt(args.batch_size, 10) || DEFAULT_BATCH, 25));

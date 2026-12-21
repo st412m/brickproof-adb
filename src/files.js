@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { adb, withSerial, text, coerceArray, makeTempDir } = require('./adb.js');
+const { adb, withSerial, text, coerceArray, makeTempDir, isExplicitFalse } = require('./adb.js');
 const { checkHostPath } = require('./hostpath.js');
 const { getProps } = require('./device.js');
 
@@ -278,8 +278,7 @@ function unpackBundle(bundlePath, props, opts) {
  */
 function installDryRun(v) {
   const implicit = v === undefined || v === null || v === '';
-  const explicitFalse = v === false || (typeof v === 'string' && v.trim().toLowerCase() === 'false');
-  return { dryRun: !explicitFalse, implicit };
+  return { dryRun: !isExplicitFalse(v), implicit };
 }
 
 const DRY_RUN_TAIL = 'dry_run - nothing installed. Repeat with dry_run=false.';

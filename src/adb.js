@@ -284,6 +284,10 @@ function coerceBool(v, dflt) {
   return String(v).toLowerCase() === 'true';
 }
 
+function isExplicitFalse(v) {
+  return v === false || (typeof v === 'string' && v.trim().toLowerCase() === 'false');
+}
+
 // The same for objects (adb_app action=launch extras): a JSON string is accepted.
 function coerceObject(v) {
   if (v === undefined || v === null) return {};
@@ -371,6 +375,6 @@ module.exports = {
   adb, spawnAdb, adbSh, withSerial, friendlyAdbError, describeAdbFailure, installHint,
   collectNotes, addNote, foreignAdbWarning, FOREIGN_ADB_RE, adbVersionOf,
   sq, text, json, escapeInputText,
-  coerceArray, coerceBool, coerceObject,
+  coerceArray, coerceBool, coerceObject, isExplicitFalse,
   ensureDir, sanitizeSerial, makeTempDir, sweepTempDirs, renameWithRetry,
 };

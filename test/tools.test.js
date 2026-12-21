@@ -88,7 +88,9 @@ test('descriptions: when this tool and not its neighbour, and the reverse tool',
     ['adb_push', 'adb_pull'], ['adb_pull', 'adb_push'],
   ];
   for (const [a, b] of pairs) assert.ok(d[a].includes(b), `${a} does not mention ${b}`);
-  assert.match(d.adb_app, /action=restore undoes it/);
+  assert.match(d.adb_app, /action=restore attempts to undo/);
+  assert.match(d.adb_app, /(?:[Cc]lear|[Cc]learing).*permanent/);
+  assert.match(d.adb_app, /refuses disable, uninstall and clear/);
   assert.ok(!d.adb_app.includes('adb_uninstall'));
   assert.match(d.adb_app, /action=uninstall.*action=disable mode=uninstall/);
 });

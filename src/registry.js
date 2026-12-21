@@ -215,9 +215,10 @@ const TOOLS = [
     description:
       'Package operations with guard rails: inspect, launch, stop, clear, disable, uninstall, back up and restore packages. Use it rather than adb_shell for package changes.\n' +
       'action=uninstall is shorthand for action=disable mode=uninstall.\n' +
-      'Every action that changes packages defaults to dry_run=true. A protected set derived from the device (launcher, active IME, installer, WebView provider, role holders, account packages) aborts the whole call on any overlap, and has no override.\n' +
-      'A network guard refuses disable, uninstall, stop and clear while the package is serving an off-device client, naming the port and the peer. Only force_network=true lifts it; force covers a failed APK backup and nothing else.\n' +
-      'An account canary between batches rolls a batch back and stops on a drop. Everything applied goes into a snapshot, so action=restore undoes it. mode=uninstall also needs the server option allow_uninstall and a successful APK backup.\n' +
+      'Disable, uninstall, enable, restore and clear default to dry_run=true; only false (boolean or a trimmed, case-insensitive string) applies them.\n' +
+      'A protected set derived from the device (launcher, active IME, installer, WebView provider, role holders, account packages) refuses disable, uninstall and clear on any overlap, with no override. Stop does not check this set.\n' +
+      'The network guard blocks detected off-device clients for disable, uninstall, stop and clear; unreadable socket data is reported as blind. force_network lifts this guard; force covers failed APK backups.\n' +
+      'An enabled account canary checks removal batches, attempts rollback and stops on a drop. Applied disable/uninstall changes go into a snapshot; action=restore attempts to undo them. Clearing data is permanent and restore cannot bring it back. Uninstall needs allow_uninstall and defaults to an APK backup, which force can bypass.\n' +
       'action=launch also accepts uri and/or intent_action for an intent or deep link; CALL, CALL_PRIVILEGED and CALL_EMERGENCY are refused while allow_shell is false.',
     inputSchema: {
       type: 'object',
@@ -225,7 +226,7 @@ const TOOLS = [
         action: {
           type: 'string',
           enum: ['list', 'info', 'protected', 'launch', 'stop', 'clear', 'disable', 'uninstall', 'enable', 'restore', 'backup', 'state'],
-          description: 'list/info/protected/state only read. launch/stop/clear act at once (clear defaults to dry_run), stop/clear under the network guard. disable/uninstall/enable/restore default to dry_run.'
+          description: 'list/info/protected/state read. launch/stop act at once; clear defaults to dry_run and irreversibly wipes data. disable/uninstall/enable/restore default to dry_run.'
         },
         packages: { type: ['string', 'array'], items: { type: 'string' }, description: 'Package name or array of package names. For action=launch with uri/intent_action, at most one package is accepted (used as -p to narrow the resolver); it is otherwise optional there.' },
         uri: { type: 'string', description: 'action=launch only: deep-link / intent data URI (am start -d). Its presence, together with intent_action, selects the intent-based launch instead of resolving the package\'s main activity.' },
@@ -236,10 +237,10 @@ const TOOLS = [
         q: { type: 'string', description: 'action=list only: case-insensitive substring filter' },
         scope: { type: 'string', enum: ['user', 'all', 'list'], description: 'action=backup only: what to back up when packages is omitted (default user)' },
         mode: { type: 'string', enum: ['disable', 'uninstall'], description: 'How to remove: disable (default) is undone by action=enable or restore; uninstall needs allow_uninstall.' },
-        dry_run: { type: 'boolean', description: 'Default true for state-changing actions. Set false to actually apply.' },
+        dry_run: { type: 'boolean', description: 'Default true for disable/uninstall/enable/restore/clear; only false applies them. stop/backup default false.' },
         batch_size: { type: 'number', description: 'Packages per batch between canary checks, default 5, max 25' },
-        canary: { type: 'boolean', description: 'Check the account count and the launcher between batches, default true. Turning it off removes the only automatic check for a latent breakage.' },
-        backup: { type: 'boolean', description: 'Pull APKs before removing. Default true for uninstall, false for disable.' },
+        canary: { type: 'boolean', description: 'Check account count and launcher after removal batches; default true. Only false disables this protection.' },
+        backup: { type: 'boolean', description: 'Pull APKs before removing. Default true for uninstall, false for disable. Absent, null or empty string keeps the default; otherwise only false disables it.' },
         force: { type: 'boolean', description: 'Proceed even if the APK backup failed. Off by default. It does not affect the network guard; see force_network.' },
         force_network: { type: 'boolean', description: 'Override the network guard for disable, uninstall, stop and clear: act on a package that is currently serving an off-device client. It does NOT override the protected set. Off by default.' },
         store: { type: 'string', description: 'Where snapshots and APK backups live: by default the snapshot store (setting store). Another path must be inside file_roots.' }
