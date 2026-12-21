@@ -173,7 +173,7 @@ function watcherFor(settings, opts = {}) {
 async function connectAtStart({ pauseUnauthorized = false, log = line => process.stderr.write(line + '\n') } = {}) {
   for (const d of session.watched()) {
     try {
-      const r = await session.connect({ host: d });
+      const r = await session.connect({ host: d }, { retryStale: false });
       log(`brickproof-adb: adb connect ${d}: ${firstLine(r[0].text)}`);
     } catch (e) {
       log(`brickproof-adb: adb connect ${d} failed (adb_connect can retry): ${firstLine(e.message)}`);

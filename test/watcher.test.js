@@ -13,6 +13,7 @@ const A = '192.0.2.50:5555';
 const B = '192.0.2.51:5555';
 const C = '192.0.2.52:5555';
 const PREFIX = 'brickproof-adb: watcher: ';
+const UNAUTHORIZED_HINT = "Confirm the debugging prompt on the device's screen; if it is not there, adb_connect asks again.";
 
 const listing = (...rows) => `List of devices attached\n${rows.map(([s, st]) => `${s}\t${st}`).join('\n')}\n`;
 const esc = s => s.replace(/\./g, '\\.');
@@ -367,7 +368,7 @@ test('listed pauses: unauthorized is marked once and listing does not change pau
   const mark = session.pauseMark();
   const before = fs.readFileSync(file), mtime = fs.statSync(file).mtimeMs;
   const out = (await session.devices({}))[0].text;
-  assert.equal(out, raw.trim() + ' (paused: unauthorized)');
+  assert.equal(out, raw.trim() + ' (paused: unauthorized)\n' + UNAUTHORIZED_HINT);
   assert.equal(out.includes('Known, not connected now:'), false);
   assert.equal(session.pausedReason(A), 'unauthorized');
   assert.equal(session.pausedBefore(A, mark), true, 'not cleared or replaced by another pause');
@@ -416,7 +417,7 @@ test('listed pauses: with two devices only the paused line changes', async () =>
   session.pause(A, 'unauthorized');
   const mark = session.pauseMark();
   assert.equal((await session.devices({}))[0].text,
-    `List of devices attached\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\n${B}   offline transport_id:2`);
+    `List of devices attached\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\n${B}   offline transport_id:2\n${UNAUTHORIZED_HINT}`);
   assert.equal(session.pausedReason(B), null, 'the read did not create a pause');
   assert.equal(session.pausedBefore(A, mark), true);
   assert.deepEqual(calls(), ['devices -l']);
@@ -454,7 +455,7 @@ test('listed pauses: existing same-device annotations stay unchanged', async () 
   const mark = session.pauseMark();
   fake.clearLog();
   const out = (await session.devices({}))[0].text;
-  assert.equal(out, before + ' (paused: unauthorized)');
+  assert.equal(out, before + ' (paused: unauthorized)\n' + UNAUTHORIZED_HINT);
   assert.equal(session.pausedBefore(B, mark), true);
   assert.equal(session.pausedBefore(C, mark), true);
   assert.ok(!fake.log().some(a => a[0] === '-s' && a[1] === C));
@@ -475,14 +476,15 @@ test('listed pauses: only marked CRLF lines change and devices-setting-only paus
   setup({ devices: [A, B], rules: [{ match: '^devices -l$', stdout: raw }] });
   session.pause(A, 'unauthorized');
   assert.equal((await session.devices({}))[0].text,
-    `List of devices attached\r\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\r\n${B}   offline transport_id:2`);
+    `List of devices attached\r\n${A}\tunauthorized transport_id:1 (paused: unauthorized)\r\n${B}   offline transport_id:2\n${UNAUTHORIZED_HINT}`);
   assert.equal(session.pausedReason(B), null);
 });
 
-test('adb_connect on a paused listed unauthorized address does not disconnect it or guarantee another prompt', async () => {
+test('adb_connect retries an already-connected unauthorized transport once without forgetting or resuming it', async () => {
   const { fake, calls } = setup({ known: [A], rules: [
     { match: '^devices -l$', stdout: listing([A, 'unauthorized']) },
     { match: `^connect ${esc(A)}$`, stdout: `already connected to ${A}\n` },
+    { match: `^disconnect ${esc(A)}$`, stdout: '' },
     { match: '^devices$', stdout: listing([A, 'unauthorized']) },
   ] });
   session.pause(A, 'unauthorized');
@@ -493,9 +495,118 @@ test('adb_connect on a paused listed unauthorized address does not disconnect it
   try {
     await assert.rejects(session.connect({ host: A }), e => e.unauthorized === true && e.message.startsWith(`already connected to ${A}\n`));
   } finally { restore(); }
-  assert.deepEqual(calls(), [`connect ${A}`, 'devices']);
+  assert.deepEqual(calls(), [`connect ${A}`, 'devices', `disconnect ${A}`, `connect ${A}`, 'devices']);
   assert.equal(session.pausedReason(A), 'unauthorized');
   assert.equal(session.pausedBefore(A, mark), true);
+});
+
+test('adb_connect stale offline retry resumes only after device and tolerates a failed disconnect', async () => {
+  require('../src/apps.js')._identityCache.clear();
+  const { fake, calls, file } = setup({ known: [A], rules: [
+    { match: `^connect ${esc(A)}$`, once: true, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', once: true, stdout: listing([A, 'offline']) },
+    { match: `^disconnect ${esc(A)}$`, code: 1, stderr: 'error: transport closed\n' },
+    { match: `^connect ${esc(A)}$`, stdout: `connected to ${A}\n` },
+    { match: '^devices$', stdout: listing([A, 'device']) },
+  ] });
+  session.pause(A, 'adb_disconnect');
+  const before = fs.readFileSync(file);
+  fake.clearLog();
+  const out = await session.connect({ host: A });
+  assert.equal(out[0].text, `connected to ${A}`);
+  assert.equal(session.pausedReason(A), null);
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.deepEqual(calls().slice(0, 5), [`connect ${A}`, 'devices', `disconnect ${A}`, `connect ${A}`, 'devices']);
+});
+
+test('adb_connect leaves other states and fresh unauthorized connections alone', async t => {
+  for (const [out, state] of [
+    ['already connected', 'device'], ['already connected', 'authorizing'], ['already connected', 'connecting'],
+    ['already connected', null], ['connected', 'unauthorized'],
+  ]) await t.test(`${out}: ${state}`, async () => {
+    const { calls } = setup({ known: [A], rules: [
+      { match: `^connect ${esc(A)}$`, stdout: `${out} to ${A}\n` },
+      { match: '^devices$', stdout: state ? listing([A, state]) : listing() },
+    ] });
+    const restore = saveTiming({ unauthorizedMs: 0, settlingPolls: 0 });
+    try { await session.connect({ host: A }).catch(e => { assert.equal(e.unauthorized, true); }); }
+    finally { restore(); }
+    assert.ok(!calls().some(c => c.startsWith('disconnect')));
+    assert.equal(calls().filter(c => c.startsWith('connect')).length, 1);
+  });
+});
+
+test('adb_connect lets transient unauthorized settle to device without a disconnect', async t => {
+  const { calls } = setup({ known: [A], rules: [
+    { match: `^connect ${esc(A)}$`, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', once: true, stdout: listing([A, 'unauthorized']) },
+    { match: '^devices$', stdout: listing([A, 'device']) },
+  ] });
+  const restore = saveTiming({ unauthorizedMs: 600000, pollMs: 1, now: () => 0, sleep: async () => {} });
+  t.mock.method(global, 'setTimeout', fn => { queueMicrotask(fn); return { unref() {} }; });
+  try { await session.connect({ host: A }); } finally { restore(); }
+  assert.deepEqual(calls().slice(0, 3), [`connect ${A}`, 'devices', 'devices']);
+  assert.ok(!calls().some(c => c.startsWith('disconnect')));
+});
+
+test('adb_connect waits the unauthorized settling window before a single retry', async () => {
+  const { calls, file } = setup({ known: [A], rules: [
+    { match: `^connect ${esc(A)}$`, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', stdout: listing([A, 'unauthorized']) },
+    { match: `^disconnect ${esc(A)}$`, stdout: '' },
+  ] });
+  const before = fs.readFileSync(file), mtime = fs.statSync(file).mtimeMs;
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  let now = 0;
+  const sleeps = [];
+  const restore = saveTiming({ unauthorizedMs: 2, pollMs: 1, now: () => now, sleep: async ms => { sleeps.push(ms); now += ms; } });
+  try { await assert.rejects(session.connect({ host: A }), e => e.unauthorized === true); }
+  finally { restore(); }
+  assert.deepEqual(calls(), [`connect ${A}`, 'devices', 'devices', 'devices', `disconnect ${A}`, `connect ${A}`, 'devices', 'devices', 'devices']);
+  assert.deepEqual(sleeps, [1, 1, 1, 1]);
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(fs.statSync(file).mtimeMs, mtime);
+  assert.equal(session.pausedBefore(A, mark), true);
+});
+
+test('adb_connect reports a failed retry without changing the remembered address or pause', async () => {
+  const { calls, file } = setup({ known: [A], rules: [
+    { match: `^connect ${esc(A)}$`, once: true, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', stdout: listing([A, 'offline']) },
+    { match: `^disconnect ${esc(A)}$`, stdout: '' },
+    { match: `^connect ${esc(A)}$`, stdout: 'failed to connect\n' },
+  ] });
+  const before = fs.readFileSync(file);
+  session.pause(A, 'unauthorized');
+  const mark = session.pauseMark();
+  await assert.rejects(session.connect({ host: A }), /failed to connect/);
+  assert.deepEqual(calls(), [`connect ${A}`, 'devices', `disconnect ${A}`, `connect ${A}`]);
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(session.pausedBefore(A, mark), true);
+});
+
+test('startup and watcher never take the manual stale-transport retry branch', async () => {
+  const { calls, w } = setup({ known: [A], rules: [
+    { match: `^connect ${esc(A)}$`, stdout: `already connected to ${A}\n` },
+    { match: '^devices$', stdout: listing([A, 'unauthorized']) },
+  ] });
+  const restore = saveTiming({ unauthorizedMs: 0 });
+  try { await connectAtStart({ pauseUnauthorized: true, log: () => {} }); }
+  finally { restore(); }
+  await w.tick();
+  assert.deepEqual(calls(), [`connect ${A}`, 'devices', 'devices']);
+  assert.equal(session.pausedReason(A), 'unauthorized');
+});
+
+test('listed unauthorized hint appears once and only for a marked listed line', async () => {
+  const { fake } = setup({ known: [A, B, C], rules: [{ match: '^devices -l$', stdout: listing([A, 'unauthorized'], [B, 'unauthorized']) }] });
+  session.pause(A, 'unauthorized'); session.pause(B, 'unauthorized'); session.pause(C, 'unauthorized');
+  const out = (await session.devices({}))[0].text;
+  assert.equal(out.split(UNAUTHORIZED_HINT).length - 1, 1);
+  assert.ok(out.indexOf(UNAUTHORIZED_HINT) < out.indexOf('Known, not connected now:'));
+  fake.rules([{ match: '^devices -l$', stdout: listing([A, 'device']) }]);
+  assert.equal((await session.devices({}))[0].text.includes(UNAUTHORIZED_HINT), false);
 });
 
 test('discovery bypass remains unchanged and may report a paused address without its mark', async t => {

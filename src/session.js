@@ -184,14 +184,17 @@ async function devices(args = {}) {
   let extra = idle.length ? `\nKnown, not connected now: ${idle.join(', ')} (adb_connect reconnects; off or a new address: adb_devices discover=true)` : '';
   if (!connected.length)
     extra += '\nNo device is connected. To find one on the network: adb_devices discover=true. A phone on a USB cable shows up here by itself once USB debugging is allowed on it.';
+  let unauthorized = false;
   const marked = (await markSameDevice(out.trim()) || 'No devices').split('\n').map((line, i) => {
     if (i === 0) return line;
     const [serial, state] = line.trim().split(/\s+/);
     const reason = pausedReason(serial);
     if (!reason || state === 'device') return line;
+    if (reason === 'unauthorized') unauthorized = true;
     return line.replace(/(\r?)$/, ` (paused: ${reason})$1`);
   }).join('\n');
-  return text(marked + extra);
+  const hint = unauthorized ? "\nConfirm the debugging prompt on the device's screen; if it is not there, adb_connect asks again." : '';
+  return text(marked + hint + extra);
 }
 
 // The longest a device may take to tell its key to adb_devices.
@@ -252,25 +255,39 @@ const SETTLING = new Set([null, 'authorizing', 'connecting']);
 // How the state after adb connect is watched; replaced in tests.
 // `unauthorized` settles too: a device that trusts this computer may say it
 // for a moment first, so it counts only when it holds for unauthorizedMs.
-const CONNECT_TIMING = { pollMs: 700, settlingPolls: 2, unauthorizedMs: 5000 };
+const CONNECT_TIMING = { pollMs: 700, settlingPolls: 2, unauthorizedMs: 5000,
+  now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)) };
 
-async function connect(args) {
+async function connect(args, { retryStale = true } = {}) {
   const host = hostPort(args.host);
-  const out = (await adb(['connect', host], { timeout: 10000 })).toString().trim();
-  if (CONNECT_FAILED_RE.test(out))
-    throw new Error(`${out}. Check the device is awake and the port is current (wireless-debug ports change after device reboot).`);
+  const connectOnce = async () => {
+    const out = (await adb(['connect', host], { timeout: 10000 })).toString().trim();
+    if (CONNECT_FAILED_RE.test(out))
+      throw new Error(`${out}. Check the device is awake and the port is current (wireless-debug ports change after device reboot).`);
+    return out;
+  };
   // "connected to" is printed also when the device has not allowed this
   // computer ("failed to authenticate"): what counts is the state adb lists.
-  const t0 = Date.now();
-  let state = await stateOf(host).catch(() => null);
-  for (let settling = 0; ;) {
-    if (state === 'unauthorized') {
-      if (Date.now() - t0 >= CONNECT_TIMING.unauthorizedMs) break;
-    } else if (!SETTLING.has(state) || settling++ >= CONNECT_TIMING.settlingPolls) {
-      break;
+  const settledState = async () => {
+    const t0 = CONNECT_TIMING.now();
+    let state = await stateOf(host).catch(() => null);
+    for (let settling = 0; ;) {
+      if (state === 'unauthorized') {
+        if (CONNECT_TIMING.now() - t0 >= CONNECT_TIMING.unauthorizedMs) break;
+      } else if (!SETTLING.has(state) || settling++ >= CONNECT_TIMING.settlingPolls) {
+        break;
+      }
+      await CONNECT_TIMING.sleep(CONNECT_TIMING.pollMs);
+      state = await stateOf(host).catch(() => null);
     }
-    await new Promise(r => setTimeout(r, CONNECT_TIMING.pollMs));
-    state = await stateOf(host).catch(() => null);
+    return state;
+  };
+  let out = await connectOnce();
+  let state = await settledState();
+  if (retryStale && /^already connected\b/i.test(out) && (state === 'unauthorized' || state === 'offline')) {
+    await adb(['disconnect', host], { timeout: 10000 }).catch(() => {});
+    out = await connectOnce();
+    state = await settledState();
   }
   if (state === 'unauthorized') {
     const e = new Error(`${out}\nThe device has not allowed debugging from this computer yet (unauthorized): confirm the debugging prompt on the device's screen (tick "Always allow from this computer"), then call adb_connect again. ` +
