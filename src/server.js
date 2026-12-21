@@ -243,6 +243,7 @@ async function handleMcpRequest(body) {
     return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: each request must be a JSON object' } };
   if (isModernRequest(body)) return (await handleModernRequest(body)).response;
   const { id, method, params } = body;
+  if (!Object.hasOwn(body, 'id') && typeof method === 'string' && method.startsWith('notifications/')) return null;
 
   if (method === 'initialize') {
     return { jsonrpc: '2.0', id, result: {

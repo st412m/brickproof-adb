@@ -445,3 +445,86 @@ test('modern HTTP errors log only their code; legacy log notes are unchanged and
     }
   });
 });
+
+test('legacy cancelled and unknown notifications have no HTTP response body', async () => {
+  await withServer(async send => {
+    for (const method of ['notifications/cancelled', 'notifications/x']) {
+      const r = await send({ jsonrpc: '2.0', method, params: { requestId: 7 } }, []);
+      assert.equal(r.status, 202);
+      assert.equal(r.text, '');
+    }
+  });
+});
+
+test('legacy cancelled and unknown notifications produce no stdio messages', async () => {
+  assert.deepEqual(await stdio([
+    { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } },
+    { jsonrpc: '2.0', method: 'notifications/x' },
+    { jsonrpc: '2.0', id: 8, method: 'ping' },
+  ]), [{ jsonrpc: '2.0', id: 8, result: {} }]);
+});
+
+test('legacy HTTP batches omit notifications and keep an empty array when all are notifications', async () => {
+  const notifications = [
+    { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } },
+    { jsonrpc: '2.0', method: 'notifications/x' },
+  ];
+  await withServer(async send => {
+    const mixed = await send([...notifications, { jsonrpc: '2.0', id: 8, method: 'ping' }], []);
+    assert.equal(mixed.status, 200);
+    assert.deepEqual(mixed.body, [{ jsonrpc: '2.0', id: 8, result: {} }]);
+    const only = await send(notifications, []);
+    assert.equal(only.status, 200);
+    assert.equal(only.text, '[]');
+  });
+});
+
+test('legacy stdio batches omit notifications and emit nothing when all are notifications', async () => {
+  const notifications = [
+    { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } },
+    { jsonrpc: '2.0', method: 'notifications/x' },
+  ];
+  assert.deepEqual(await stdio([[...notifications, { jsonrpc: '2.0', id: 8, method: 'ping' }], notifications]),
+    [[{ jsonrpc: '2.0', id: 8, result: {} }]]);
+});
+
+test('legacy cancelled and unknown notifications carrying an id still get method-not-found', async () => {
+  await withServer(async send => {
+    for (const method of ['notifications/cancelled', 'notifications/x']) {
+      for (const id of [1, null, 'note']) {
+        const body = { jsonrpc: '2.0', id, method };
+        const expected = { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
+        const r = await send(body, []);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body, expected);
+        assert.deepEqual(await stdio([body]), [expected]);
+      }
+    }
+  });
+});
+
+test('legacy calls and lists without id still execute; only a notifications/ string is ignored', async () => {
+  const fake = useFakeAdb([{ match: '^shell input keyevent', stdout: '' }]);
+  await withServer(async send => {
+    const list = { jsonrpc: '2.0', method: 'tools/list' };
+    const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'adb_key', arguments: { key: 'HOME' } } };
+    const listed = await send(list, []);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.result.tools.length, 18);
+    const called = await send(call, []);
+    assert.equal(called.status, 200);
+    assert.ok(Array.isArray(called.body.result.content));
+    const replies = await stdio([list, call]);
+    assert.equal(replies.length, 2);
+    assert.equal(replies.find(r => r.result.tools).result.tools.length, 18);
+    assert.deepEqual(replies.find(r => r.result.content).result, called.body.result);
+    assert.deepEqual(fake.log(), [['shell', 'input keyevent KEYCODE_HOME'], ['shell', 'input keyevent KEYCODE_HOME']]);
+    for (const method of [null, 3, ['notifications/x'], 'notifications', 'notificationsX/x']) {
+      const body = { jsonrpc: '2.0', method };
+      const r = await send(body, []);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.error.code, -32601);
+      assert.equal((await stdio([body]))[0].error.code, -32601);
+    }
+  });
+});
